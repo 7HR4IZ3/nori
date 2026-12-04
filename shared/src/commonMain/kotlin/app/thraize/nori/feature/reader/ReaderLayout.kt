@@ -1,0 +1,72 @@
+package app.thraize.nori.feature.reader
+
+/**
+ * One "view" of the reader: a single page, or two pages shown together.
+ *
+ * Page indices are 0-based into the chapter's pages.
+ * [first] is always the page read first; [second] (if any) is read right after it.
+ */
+data class Spread(val first: Int, val second: Int?)
+
+/** A page position inside a spread, in the reader's own frame (see [ownSlots]). */
+data class Slots(val left: Int?, val right: Int?)
+
+/**
+ * Groups pages into spreads. There is no end card: pulling past the last page goes on to the next chapter.
+ *
+ * - Single: one page per spread.
+ * - Double + [coverAlone]: page 1 alone, then (2,3), (4,5)... like a printed book.
+ * - Double + !coverAlone: (1,2), (3,4)...
+ * An odd leftover page stays alone.
+ *
+ * [widePages] lists pages that are themselves a two-page scan. They always get a spread to
+ * themselves, so a wide page is never paired with half of another page next to it.
+ */
+fun buildSpreads(
+    total: Int,
+    double: Boolean,
+    coverAlone: Boolean,
+    widePages: Set<Int> = emptySet(),
+): List<Spread> {
+    if (total <= 0) return listOf(Spread(0, null))
+    val spreads = mutableListOf<Spread>()
+    if (!double) {
+        for (i in 0 until total) spreads += Spread(i, null)
+    } else {
+        var i = 0
+        if (coverAlone) {
+            spreads += Spread(0, null)
+            i = 1
+        }
+        while (i < total) {
+            spreads += when {
+                i in widePages -> Spread(i, null)
+                i + 1 < total && (i + 1) !in widePages -> Spread(i, i + 1)
+                else -> Spread(i, null)
+            }
+            i += if (spreads.last().second == null) 1 else 2
+        }
+    }
+    return spreads
+}
+
+/** The spread that contains page [page] (the closing card maps back to the last real page). */
+fun spreadIndexOf(spreads: List<Spread>, page: Int): Int {
+    val i = spreads.indexOfFirst { it.first == page || it.second == page }
+    return if (i >= 0) i else (spreads.lastIndex).coerceAtLeast(0)
+}
+
+/** The page a spread should be reported as. */
+fun pageOf(spread: Spread, total: Int): Int = spread.first.coerceAtMost((total - 1).coerceAtLeast(0))
+
+/**
+ * Where a spread's pages sit when the book's spine is on the left of the reader's own frame
+ * (right-to-left reading simply mirrors that frame): the first page of a pair on the left, the second
+ * on the right. A lone page is the book's cover (right side) when it opens the chapter, and the leftover
+ * last page (left side) otherwise.
+ */
+fun ownSlots(spread: Spread, indexInList: Int, total: Int): Slots = when {
+    spread.second != null -> Slots(spread.first, spread.second)
+    indexInList == 0 -> Slots(null, spread.first)      // cover
+    else -> Slots(spread.first, null)                  // last odd page
+}

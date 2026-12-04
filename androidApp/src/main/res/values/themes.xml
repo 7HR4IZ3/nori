@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="nori_canvas">#FBF8F5</color>
+
+    <style name="Theme.Nori" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/nori_canvas</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

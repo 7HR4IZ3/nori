@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_updates">New chapters</string>
+    <string name="shortcut_updates_long">See new chapters from your shelf</string>
+    <string name="shortcut_continue">Continue reading</string>
+    <string name="shortcut_continue_long">Pick up where you left off</string>
+    <string name="shortcut_surprise">Surprise me</string>
+    <string name="shortcut_surprise_long">Open a random highly rated story</string>
+    <string name="widget_continue_label">Continue reading</string>
+    <string name="widget_continue_empty">Nothing started yet</string>
+    <string name="widget_continue_description">Jump back into the story you were reading</string>
+</resources>

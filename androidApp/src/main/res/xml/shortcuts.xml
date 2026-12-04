@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="updates"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_updates"
+        android:shortcutLongLabel="@string/shortcut_updates_long">
+        <intent
+            android:action="app.thraize.nori.quick.updates"
+            android:targetPackage="app.thraize.nori"
+            android:targetClass="app.thraize.nori.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="continue"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_continue"
+        android:shortcutLongLabel="@string/shortcut_continue_long">
+        <intent
+            android:action="app.thraize.nori.quick.continue"
+            android:targetPackage="app.thraize.nori"
+            android:targetClass="app.thraize.nori.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="surprise"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_surprise"
+        android:shortcutLongLabel="@string/shortcut_surprise_long">
+        <intent
+            android:action="app.thraize.nori.quick.surprise"
+            android:targetPackage="app.thraize.nori"
+            android:targetClass="app.thraize.nori.MainActivity" />
+    </shortcut>
+</shortcuts>

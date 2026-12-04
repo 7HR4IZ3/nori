@@ -1,0 +1,64 @@
+name: iosApp
+options:
+  bundleIdPrefix: app.thraize
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_CFBundleDisplayName: Nori
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+    # Kotlin framework produced by :shared (static)
+    FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+    OTHER_LDFLAGS: "$(inherited) -framework Shared"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: V56RP7M6RG
+targets:
+  iosApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    info:
+      path: iosApp/Info.plist
+      properties:
+        # Required by Compose on iOS (smooth 120Hz on ProMotion devices); it refuses to start without it.
+        CADisableMinimumFrameDurationOnPhone: true
+        CFBundleDisplayName: Nori
+        UILaunchScreen: {}
+        NSPhotoLibraryAddUsageDescription: Save manga pages you like to your Photos.
+        # Background chapter checks: iOS wakes the app occasionally to look for new chapters.
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - app.thraize.nori.refresh
+          - app.thraize.nori.downloads
+        # Long-press the app icon: jump straight to what you care about.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: app.thraize.nori.quick.updates
+            UIApplicationShortcutItemTitle: New chapters
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeUpdate
+          - UIApplicationShortcutItemType: app.thraize.nori.quick.continue
+            UIApplicationShortcutItemTitle: Continue reading
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypePlay
+          - UIApplicationShortcutItemType: app.thraize.nori.quick.surprise
+            UIApplicationShortcutItemTitle: Surprise me
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeShuffle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.thraize.nori
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    preBuildScripts:
+      - name: Build Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          # Gradle needs JDK 21 (the system default may be newer).
+          export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode

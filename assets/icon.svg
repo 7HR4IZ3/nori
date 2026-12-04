@@ -1,4 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#059669"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">M</text>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#AFA2FF"/>
+      <stop offset="1" stop-color="#6650EC"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <g transform="translate(-3.5 0)" fill="none" stroke="#fff" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24.9 22.5 V42.7"/>
+    <path d="M24.9 30.8 C24.9 25.6 28.4 22.5 32.6 22.5 C37.3 22.5 40.3 25.6 40.3 30.8 V42.7"/>
+  </g>
+  <circle cx="44" cy="42.7" r="2.7" fill="#FFE08A"/>
 </svg>
