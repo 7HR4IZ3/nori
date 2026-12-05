@@ -39,6 +39,9 @@ import app.thraize.nori.data.CommunityScores
 import app.thraize.nori.data.MangaPlusSource
 import app.thraize.nori.data.MangaPillSource
 import app.thraize.nori.data.WeebCentralSource
+import app.thraize.nori.data.NHentaiSource
+import app.thraize.nori.data.NoirMode
+import app.thraize.nori.data.OmegaScansSource
 import app.thraize.nori.data.WebtoonSource
 import app.thraize.nori.data.remote.HtmlFetcher
 import app.thraize.nori.core.network.createHtmlClient
@@ -50,7 +53,7 @@ import app.thraize.nori.feature.detail.DetailViewModel
 import app.thraize.nori.feature.downloads.DownloadsViewModel
 import app.thraize.nori.feature.explore.ExploreViewModel
 import app.thraize.nori.feature.genre.GenreBrowserViewModel
-import app.thraize.nori.feature.genre.GenreViewModel
+import app.thraize.nori.feature.browse.BrowseViewModel
 import app.thraize.nori.feature.home.HomeViewModel
 import app.thraize.nori.feature.reader.ReaderViewModel
 import app.thraize.nori.feature.updates.UpdatesViewModel
@@ -119,12 +122,20 @@ val appModule = module {
     single(named("weebcentral")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.WEEBCENTRAL_INTERVAL_MS)) }
     single { MangaPillSource(get(named("mangapill"))) }
     single { WeebCentralSource(get(named("weebcentral"))) }
+    // Noir-only sources: they are in this list always, and the repository only shows them while Noir mode is on.
+    single(named("nhentai")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.NHENTAI_INTERVAL_MS)) }
+    single(named("omegascans")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.OMEGASCANS_INTERVAL_MS)) }
+    single { NHentaiSource(get(named("nhentai"))) }
+    single { OmegaScansSource(get(named("omegascans"))) }
+    single { NoirMode(get(), get()) }
     single<List<ExtraSource>> {
         listOfNotNull(
             if (NoriConfig.MANGAPLUS_ENABLED) get<MangaPlusSource>() else null,
             get<WebtoonSource>(),
             get<MangaPillSource>(),
             get<WeebCentralSource>(),
+            get<NHentaiSource>(),
+            get<OmegaScansSource>(),
         )
     }
     single { SourceHealth() }
@@ -136,7 +147,7 @@ val appModule = module {
     viewModelOf(::UpdatesViewModel)
     viewModelOf(::ExploreViewModel)
     viewModelOf(::GenreBrowserViewModel)
-    viewModel { params -> GenreViewModel(params.get(), get()) }
+    viewModel { params -> BrowseViewModel(params[0], get()) }
     viewModelOf(::DownloadsViewModel)
     viewModel { params -> DetailViewModel(params.get(), get(), get(), get(), get(), get(), get()) }
     viewModel { params ->

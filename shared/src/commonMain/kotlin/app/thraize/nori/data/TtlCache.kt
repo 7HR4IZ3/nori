@@ -13,6 +13,8 @@ class TtlCache<K : Any, V : Any>(private val ttl: Duration = 5.minutes) {
 
     fun peek(key: K): V? = entries[key]?.takeIf { it.storedAt.elapsedNow() < ttl }?.value
 
+    fun clear() = entries.clear()
+
     fun put(key: K, value: V) {
         entries[key] = Entry(value, TimeSource.Monotonic.markNow())
     }

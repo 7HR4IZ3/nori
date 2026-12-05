@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Noir variant of the Nori mark: same geometric "n" and dot, on near-black with an off-white letter and a crimson dot. Full-bleed; platforms apply their own mask. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A2A33"/>
+      <stop offset="1" stop-color="#08080B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g transform="translate(-57 0)" fill="none" stroke="#F2F0EA" stroke-width="86" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M398 360 V683"/>
+    <path d="M398 493 C398 408 455 360 521 360 C597 360 645 408 645 493 V683"/>
+  </g>
+  <circle cx="702" cy="683" r="43" fill="#E5334B"/>
+</svg>

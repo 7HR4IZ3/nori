@@ -67,6 +67,7 @@ import app.thraize.nori.core.ui.theme.NoriType
 import app.thraize.nori.data.Bookmark
 import app.thraize.nori.data.BookmarkStore
 import app.thraize.nori.data.LibraryStore
+import app.thraize.nori.data.Settings
 import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.domain.CoverSize
 import app.thraize.nori.domain.Manga
@@ -89,12 +90,17 @@ fun LibraryScreen(
     bookmarkStore: BookmarkStore = koinInject(),
     shelves: ShelfStore = koinInject(),
     unread: UnreadTracker = koinInject(),
+    settings: Settings = koinInject(),
     onOpenManga: (Manga) -> Unit = {},
     onOpenBookmark: (Bookmark) -> Unit = {},
 ) {
-    val items by library.items.collectAsState()
+    val settingsData by settings.data.collectAsState()
+    val savedItems by library.items.collectAsState()
+    val savedBookmarks by bookmarkStore.items.collectAsState()
+    // Titles of adult-only sources stay out of sight unless Noir mode is on.
+    val items = remember(savedItems, settingsData.noir) { savedItems.filter { settings.isVisible(it.id) } }
+    val bookmarks = remember(savedBookmarks, settingsData.noir) { savedBookmarks.filter { settings.isVisible(it.mangaId) } }
     val progress by progressStore.progress.collectAsState()
-    val bookmarks by bookmarkStore.items.collectAsState()
     val shelfData by shelves.data.collectAsState()
     val chapterIds by unread.chapterIds.collectAsState()
     val c = Nori.colors

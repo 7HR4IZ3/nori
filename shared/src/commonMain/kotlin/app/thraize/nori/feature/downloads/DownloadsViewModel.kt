@@ -2,6 +2,7 @@ package app.thraize.nori.feature.downloads
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.thraize.nori.data.Settings
 import app.thraize.nori.data.downloads.DownloadManager
 import app.thraize.nori.data.downloads.DownloadState
 import app.thraize.nori.data.downloads.SavedManga
@@ -33,9 +34,12 @@ data class DownloadsUi(
     val canPause: Boolean = false,
 )
 
-class DownloadsViewModel(private val downloads: DownloadManager) : ViewModel() {
+class DownloadsViewModel(private val downloads: DownloadManager, private val settings: Settings) : ViewModel() {
 
-    val state: StateFlow<DownloadsUi> = combine(downloads.saved, downloads.progress) { saved, progress ->
+    val state: StateFlow<DownloadsUi> = combine(
+        combine(downloads.saved, settings.noir) { saved, _ -> saved.filterKeys { settings.isVisible(it) } },
+        downloads.progress,
+    ) { saved, progress ->
         val active = saved.values.flatMap { m ->
             m.chapters
                 .filter { it.state != DownloadState.Done }

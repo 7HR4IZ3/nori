@@ -46,6 +46,7 @@ import app.thraize.nori.core.ui.theme.NoriType
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.data.ImageQuality
 import app.thraize.nori.data.MangaRepository
+import app.thraize.nori.data.NoirMode
 import app.thraize.nori.data.source.SourceState
 import app.thraize.nori.data.source.lastWorkedText
 import app.thraize.nori.data.source.SourceStatus
@@ -65,6 +66,7 @@ fun YouScreen(
     settings: Settings = koinInject(),
     stats: StatsStore = koinInject(),
     repository: MangaRepository = koinInject(),
+    noir: NoirMode = koinInject(),
 ) {
     val c = Nori.colors
     val data by settings.data.collectAsState()
@@ -120,7 +122,13 @@ fun YouScreen(
                 NoriSwitch(
                     checked = data.matureEnabled,
                     onCheckedChange = { wantOn ->
-                        if (wantOn) confirming = true else settings.update { it.copy(matureEnabled = false) }
+                        if (wantOn) {
+                            confirming = true
+                        } else {
+                            // The hidden Noir mode is 18+ too: it can't stay on without this setting.
+                            if (data.noir) noir.deactivate()
+                            settings.update { it.copy(matureEnabled = false) }
+                        }
                     },
                 )
             }

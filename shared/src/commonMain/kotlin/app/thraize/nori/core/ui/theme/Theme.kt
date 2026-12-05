@@ -115,9 +115,30 @@ object Nori {
         @Composable @ReadOnlyComposable get() = LocalNoriColors.current
 }
 
+/**
+ * Noir mode's palette: the same colors with the primary (the wordmark's dot, buttons, selected chips, switches...)
+ * turned from purple to the red of the Noir icon.
+ */
+private fun NoriColors.asNoir(): NoriColors = NoriColors(
+    isDark = isDark,
+    canvas = canvas, surface = surface, ink = ink, inkSoft = inkSoft, hairline = hairline,
+    accent = if (isDark) Color(0xFFFF5A6E) else Color(0xFFD92B45),
+    accentSoft = if (isDark) Color(0xFF3A1D25) else Color(0xFFFBE3E7),
+    onAccent = onAccent,
+    pastels = pastels,
+    statusOngoing = statusOngoing, statusCompleted = statusCompleted, statusHiatus = statusHiatus, statusCancelled = statusCancelled,
+    star = star, paper = paper,
+)
+
+private val LightNoirColors = LightNoriColors.asNoir()
+private val DarkNoirColors = DarkNoriColors.asNoir()
+
 @Composable
-fun NoriTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
-    val c = if (darkTheme) DarkNoriColors else LightNoriColors
+fun NoriTheme(darkTheme: Boolean, noir: Boolean = false, content: @Composable () -> Unit) {
+    val c = when {
+        noir -> if (darkTheme) DarkNoirColors else LightNoirColors
+        else -> if (darkTheme) DarkNoriColors else LightNoriColors
+    }
     CompositionLocalProvider(LocalNoriColors provides c) {
         MaterialTheme(
             colorScheme = (if (darkTheme) darkColorScheme() else lightColorScheme()).copy(

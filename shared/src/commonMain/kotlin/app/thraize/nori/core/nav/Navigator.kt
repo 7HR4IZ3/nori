@@ -8,7 +8,8 @@ sealed interface Route {
     data class Detail(val mangaId: String) : Route
     data class Reader(val mangaId: String, val chapterId: String, val startPage: Int? = null) : Route
     data object GenreBrowser : Route
-    data class Genre(val tagId: String, val name: String) : Route
+    /** A list that loads more as you scroll: a tag across sources, one source, or a row opened as a page. */
+    data class Browse(val spec: BrowseSpec) : Route
     data object DownloadQueue : Route
 }
 

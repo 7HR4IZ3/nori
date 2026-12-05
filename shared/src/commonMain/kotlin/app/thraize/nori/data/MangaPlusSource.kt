@@ -47,6 +47,12 @@ class MangaPlusSource(
 
     private val lang: MpLanguage get() = mangaPlusLanguage(settings.current.languages)
 
+    override fun forget() {
+        rankingCache.clear()
+        latestCache.clear()
+        detailCache.clear()
+    }
+
     override suspend fun popular(limit: Int): List<Manga> {
         val l = lang
         return rankingCache.getOrLoad(l.code) { api.ranking(l) }.take(limit).map { it.toDomain() }

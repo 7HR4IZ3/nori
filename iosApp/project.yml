@@ -10,6 +10,8 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_CFBundleDisplayName: Nori
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    # Noir mode switches to this icon at runtime (UIApplication.setAlternateIconName).
+    ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconNoir
     INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
     # Kotlin framework produced by :shared (static)
     FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"

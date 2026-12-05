@@ -61,12 +61,16 @@ const val MANGAPLUS_PREFIX = "mp-"
  * everything else starts with [prefix]. The app mixes all sources in one set of lists and shows the
  * source only as a small indicator.
  */
-enum class SourceKind(val prefix: String, val title: String) {
+enum class SourceKind(val prefix: String, val title: String, val noirOnly: Boolean = false) {
     MangaDex("", "MangaDex"),
     MangaPlus(MANGAPLUS_PREFIX, "MANGA Plus"),
     Webtoon("wt-", "WEBTOON"),
     MangaPill("pl-", "MangaPill"),
     WeebCentral("wc-", "WeebCentral"),
+
+    /** Adult-only sources that exist only while Noir mode is on (see `NoirMode`). */
+    NHentai("nh-", "nhentai", noirOnly = true),
+    OmegaScans("om-", "Omega Scans", noirOnly = true),
 }
 
 fun sourceOf(id: String): SourceKind =

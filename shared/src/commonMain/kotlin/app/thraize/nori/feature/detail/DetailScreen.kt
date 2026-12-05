@@ -66,8 +66,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.ui.PlatformBackHandler
+import app.thraize.nori.core.nav.BrowseSpec
+import app.thraize.nori.core.ui.HideDockWhile
 import app.thraize.nori.core.ui.LocalLandscape
+import app.thraize.nori.core.ui.LocalWide
 import app.thraize.nori.core.ui.horizontalSafeArea
+import app.thraize.nori.core.ui.components.PullToRefresh
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.MangaCard
@@ -99,6 +103,7 @@ import app.thraize.nori.domain.AllLanguages
 import app.thraize.nori.domain.MangaLanguage
 import app.thraize.nori.domain.MangaLanguages
 import app.thraize.nori.domain.coverUrl
+import app.thraize.nori.domain.MangaTag
 import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.domain.source
 import app.thraize.nori.domain.languageSelection
@@ -112,12 +117,18 @@ fun DetailScreen(
     onRead: (chapterId: String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenManga: (mangaId: String) -> Unit = {},
+    /** A tag was tapped: show more titles with it. */
+    onOpenTag: (MangaTag) -> Unit = {},
+    /** The source label was tapped: show more titles from that source. */
+    onOpenSource: (SourceKind) -> Unit = {},
+    /** The arrow on "More like this": the whole list as a page, with more loading below it. */
+    onOpenSimilar: (BrowseSpec) -> Unit = {},
     viewModel: DetailViewModel = koinViewModel(key = mangaId, parameters = { parametersOf(mangaId) }),
 ) {
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val listState = rememberLazyListState()
-    var removeChapter by remember { mutableStateOf<Chapter?>(null) }
+    var removeChapter by remember { mutableStateOf<ChapterRow?>(null) }
     var removeAll by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var showLanguages by remember { mutableStateOf(false) }
@@ -135,12 +146,21 @@ fun DetailScreen(
     fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
     PlatformBackHandler(selectMode) { exitSelect() }
     PlatformBackHandler(showLanguages) { showLanguages = false }
+    // Sheets, dialogs and the selection bar need the whole bottom edge: tuck the dock away meanwhile.
+    HideDockWhile(selectMode || showLanguages || showSources || removeAll || removeChapter != null)
 
     // The floating top bar turns solid once the hero scrolls away, so it never sits over text.
     val pastHero by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 520 } }
     val barAlpha by animateFloatAsState(if (pastHero || selectMode) 1f else 0f)
 
-    Box(modifier.fillMaxSize().background(c.canvas).horizontalSafeArea()) {
+    PullToRefresh(
+        refreshing = ui.loadingChapters,
+        onRefresh = viewModel::refresh,
+        modifier = modifier.fillMaxSize(),
+        enabled = !selectMode,
+        indicatorTop = 64.dp,
+    ) {
+    Box(Modifier.fillMaxSize().background(c.canvas).horizontalSafeArea()) {
         val manga = ui.manga
         when {
             ui.error -> EmptyState(
@@ -174,8 +194,10 @@ fun DetailScreen(
                     },
                 ),
                 state = listState,
+                // The tab dock floats over the bottom (the selection bar takes its place while selecting), so leave room under the last row.
                 contentPadding = PaddingValues(
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (selectMode) 110.dp else 32.dp,
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                        if (selectMode) 110.dp else if (LocalWide.current) 32.dp else 140.dp,
                 ),
             ) {
                 item(key = "hero") {
@@ -222,9 +244,17 @@ fun DetailScreen(
                             if (label.isNotEmpty()) Text(label, style = NoriType.chip, color = c.ink)
                         }
                         manga.year?.let { Text("$it", style = NoriType.chip, color = c.inkSoft) }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClickLabel = "More from ${manga.source.title}") { onOpenSource(manga.source) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             SourceIcon(manga.source, size = 16.dp)
                             Text(manga.source.title, style = NoriType.chip, color = c.inkSoft)
+                            Icon(NoriIcons.ChevronRight, null, tint = c.inkSoft, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
@@ -236,7 +266,11 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(manga.tags.take(8), key = { it.id }) { tag ->
-                                TagChip(tag.name, c.pastels[(tag.id.hashCode() and Int.MAX_VALUE) % c.pastels.size])
+                                TagChip(
+                                    tag.name,
+                                    c.pastels[(tag.id.hashCode() and Int.MAX_VALUE) % c.pastels.size],
+                                    onClick = { onOpenTag(tag) },
+                                )
                             }
                         }
                     }
@@ -294,7 +328,20 @@ fun DetailScreen(
                 }
 
                 if (ui.similar.isNotEmpty()) {
-                    item(key = "similar") { SimilarRail(ui.similar, onOpenManga) }
+                    item(key = "similar") {
+                        SimilarRail(
+                            ui.similar, onOpenManga,
+                            onMore = {
+                                val tag = manga.tags.firstOrNull { it.group.equals("genre", ignoreCase = true) } ?: manga.tags.firstOrNull()
+                                onOpenSimilar(
+                                    BrowseSpec.Section(
+                                        id = "similar", title = "More like this", items = ui.similar,
+                                        like = tag?.let { BrowseSpec.Tag(it.name, it.id) }, exclude = manga.id,
+                                    ),
+                                )
+                            },
+                        )
+                    }
                 }
 
                 item(key = "chapters-header") {
@@ -401,9 +448,9 @@ fun DetailScreen(
                             selectMode = selectMode,
                             isSelected = row.chapter.id in selected,
                             onClick = { if (selectMode) toggle(row.chapter.id) else onRead(row.chapter.id) },
-                            onDownload = { viewModel.download(row.chapter) },
-                            onRemove = { removeChapter = row.chapter },
-                            onCancel = { viewModel.removeDownload(row.chapter) },
+                            onDownload = { viewModel.download(row) },
+                            onRemove = { removeChapter = row },
+                            onCancel = { viewModel.removeDownload(row) },
                             onRetry = viewModel::retryDownloads,
                         )
                     }
@@ -585,13 +632,14 @@ fun DetailScreen(
             }
         }
     }
+    }
 
-    removeChapter?.let { chapter ->
+    removeChapter?.let { row ->
         ConfirmDialog(
-            title = "Remove ${chapter.label}?",
+            title = "Remove ${row.chapter.label}${if (row.parts.isEmpty()) "" else " and its ${row.parts.size} merged"}?",
             body = "It will be deleted from this device. You can save it again later.",
             confirm = "Remove",
-            onConfirm = { viewModel.removeDownload(chapter); removeChapter = null },
+            onConfirm = { viewModel.removeDownload(row); removeChapter = null },
             onDismiss = { removeChapter = null },
         )
     }
@@ -681,7 +729,7 @@ private fun LanguagePicker(selected: String, onPick: (String) -> Unit) {
 
 /** A short rail of titles that share this story's tags. */
 @Composable
-private fun SimilarRail(items: List<Manga>, onOpen: (String) -> Unit) {
+private fun SimilarRail(items: List<Manga>, onOpen: (String) -> Unit, onMore: () -> Unit) {
     val c = Nori.colors
     Column(Modifier.padding(top = 20.dp)) {
         Row(
@@ -693,7 +741,15 @@ private fun SimilarRail(items: List<Manga>, onOpen: (String) -> Unit) {
                 Modifier.size(32.dp).clip(CircleShape).background(c.pastels[2]),
                 contentAlignment = Alignment.Center,
             ) { Icon(NoriIcons.Sparkle, null, tint = c.ink, modifier = Modifier.size(17.dp)) }
-            Text("More like this", style = NoriType.sectionTitle, color = c.ink)
+            Text("More like this", style = NoriType.sectionTitle, color = c.ink, modifier = Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(c.accentSoft)
+                    .clickable(role = Role.Button, onClickLabel = "See all like this", onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) { Icon(NoriIcons.ChevronRight, "See all", tint = c.ink, modifier = Modifier.size(18.dp)) }
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
@@ -753,10 +809,25 @@ private fun ChapterItem(
         Column(Modifier.weight(1f).alpha(if (row.read) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(ch.label, style = NoriType.sectionTitle, color = c.ink)
+                // Merged chapters: a small count of the decimal parts folded into this one.
+                if (row.parts.isNotEmpty()) {
+                    Text(
+                        "+${row.parts.size}",
+                        style = NoriType.small,
+                        color = c.accent,
+                        modifier = Modifier.clip(CircleShape).background(c.accentSoft).padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
+                }
                 if (ch.volume != null) Text("Vol ${ch.volume}", style = NoriType.small, color = c.inkSoft)
                 if (row.read) Icon(NoriIcons.Check, "Read", tint = c.inkSoft, modifier = Modifier.size(14.dp))
             }
             ch.title?.let { Text(it, style = NoriType.caption, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (row.parts.isNotEmpty()) {
+                Text(
+                    "Includes " + row.parts.joinToString(", ") { it.number ?: it.label },
+                    style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             // MangaDex requires crediting the scanlation group on every chapter.
             val meta = listOfNotNull(ch.group, ch.pages.takeIf { it > 0 }?.let { "$it pages" }).joinToString(" · ")
             Text(meta, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)

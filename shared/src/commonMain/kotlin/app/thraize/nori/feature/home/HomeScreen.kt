@@ -11,6 +11,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import app.thraize.nori.core.ui.rememberHaptics
+import app.thraize.nori.data.NoirMode
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.ui.LocalLandscape
+import app.thraize.nori.core.ui.components.PullToRefresh
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.MangaCard
@@ -79,6 +85,7 @@ import app.thraize.nori.domain.source
 import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.data.downloads.DownloadManager
 import app.thraize.nori.data.downloads.DownloadState
+import app.thraize.nori.data.Settings
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.math.abs
@@ -95,6 +102,8 @@ fun HomeScreen(
     onOpenOffline: () -> Unit = {},
     onOpenManga: (Manga) -> Unit = {},
     onContinue: (mangaId: String, chapterId: String) -> Unit = { _, _ -> },
+    /** The arrow at the end of a row's title: open that row as a page. */
+    onOpenRail: (Rail) -> Unit = {},
     progressStore: ProgressStore = koinInject(),
     downloads: DownloadManager = koinInject(),
 ) {
@@ -110,8 +119,14 @@ fun HomeScreen(
     }
     val stuck by remember { derivedStateOf { listState.canScrollBackward } }
 
-    LazyColumn(
+    PullToRefresh(
+        refreshing = state.loading && (state.hero.isNotEmpty() || state.rails.isNotEmpty()),
+        onRefresh = viewModel::refresh,
         modifier = modifier.fillMaxSize(),
+        indicatorTop = 84.dp,
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(bottom = 140.dp),
     ) {
@@ -133,7 +148,7 @@ fun HomeScreen(
                 if (state.hero.isNotEmpty()) {
                     item(key = "hero") { HeroCarousel(state.hero, state.stats, onOpenManga) }
                 }
-                items(state.rails, key = { it.id }) { rail -> RailRow(rail, state.stats, onOpenManga) }
+                items(state.rails, key = { it.id }) { rail -> RailRow(rail, state.stats, onOpenManga, onMore = { onOpenRail(rail) }) }
             }
             state.error -> item(key = "error") {
                 EmptyState(
@@ -156,13 +171,37 @@ fun HomeScreen(
             }
         }
     }
+    }
 }
+
+/** How long the wordmark has to be held to flip Noir mode. */
+private const val NOIR_HOLD_MS = 3_000L
 
 @Composable
 private fun Wordmark(modifier: Modifier = Modifier) {
     val c = Nori.colors
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("nori", style = NoriType.wordmark, color = c.ink)
+    val settings: Settings = koinInject()
+    val noirMode: NoirMode = koinInject()
+    val haptics = rememberHaptics()
+    val noir by settings.noir.collectAsState(settings.current.noir)
+    // A hidden switch: hold the wordmark for a few seconds to turn Noir mode on, and again to turn it off. Only a buzz
+    // answers it, no text.
+    Row(
+        modifier.pointerInput(Unit) {
+            detectTapGestures(
+                onPress = {
+                    val stillHeld = withTimeoutOrNull(NOIR_HOLD_MS) { tryAwaitRelease() } == null
+                    if (stillHeld) {
+                        if (noirMode.active) noirMode.deactivate() else noirMode.activate()
+                        haptics.soft()
+                        tryAwaitRelease() // one hold is one switch
+                    }
+                },
+            )
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (noir) "noir" else "nori", style = NoriType.wordmark, color = c.ink)
         Box(
             Modifier
                 .padding(start = 3.dp, top = 14.dp)
@@ -468,7 +507,7 @@ private fun PagerDots(pager: PagerState) {
 // region Rails
 
 @Composable
-private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) -> Unit) {
+private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) -> Unit, onMore: () -> Unit) {
     val c = Nori.colors
     val tint = c.pastels[(rail.id.hashCode() and 0x7fffffff) % c.pastels.size]
     Column(Modifier.padding(top = 22.dp)) {
@@ -489,7 +528,19 @@ private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) 
                 color = c.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            // See the whole row on its own page.
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(c.accentSoft)
+                    .clickable(role = Role.Button, onClickLabel = "See all ${rail.label}", onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(NoriIcons.ChevronRight, "See all", tint = c.ink, modifier = Modifier.size(18.dp))
+            }
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),

@@ -110,6 +110,9 @@ class PageContext(
     val onNext: () -> Unit,
     val onBack: () -> Unit,
 ) {
+    /** Where each chapter starts in the page list (several in continuous reading), for pairing and covers. */
+    val chapterStarts: Set<Int> = ui.segments.mapTo(HashSet()) { it.start }
+
     /** A typical page's height / width among those measured so far (a standard manga page until any are). */
     private val typicalAspect: Float = ui.pageAspects.values.sorted().let { if (it.isEmpty()) 1.45f else it[it.size / 2] }
 
@@ -153,6 +156,7 @@ fun PageSlot(
             else -> PageImage(
                 pc.ui.pages[index], index, fillWidth = false,
                 onRetry = { pc.onRetry(index) }, align = align, allowScroll = allowScroll,
+                sizePx = pc.sizeFor(index),
             )
         }
     }
@@ -211,19 +215,7 @@ fun PageImage(
 
           Box(if (fillWidth) Modifier.fillMaxWidth() else Modifier.fillMaxSize()) {
             if (fillWidth && exact && sizePx != null && sizePx.height > TILE_PAGES_ABOVE_PX && sizePx.width > 0) {
-                // Taller than a GPU texture: stack bands, each decoded from its own slice of the file, at full detail.
-                Column(Modifier.fillMaxWidth()) {
-                    tilesFor(sizePx.height).forEach { tile ->
-                        AsyncImage(
-                            model = tileRequest(context, state.path, tile),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillWidth,
-                            colorFilter = filter,
-                            onSuccess = { loaded = true },
-                            modifier = Modifier.fillMaxWidth().aspectRatio(sizePx.width.toFloat() / tile.height),
-                        )
-                    }
-                }
+                TiledStrip(state.path, sizePx, filter, onLoaded = { loaded = true })
             } else if (fillWidth) {
                 AsyncImage(
                     model = request,
@@ -238,8 +230,14 @@ fun PageImage(
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val slotAspect = maxHeight / maxWidth
                     // A long webtoon strip would shrink to a sliver if fitted: fill the width and scroll instead.
-                    val longStrip = allowScroll && aspect > slotAspect * 1.7f
-                    if (longStrip) {
+                    val longStrip = allowScroll && (aspect > slotAspect * 1.7f || (sizePx?.aspect ?: 0f) > slotAspect * 1.7f)
+                    // Taller than a GPU texture: decode it in bands so it keeps its full detail (shrinking it to fit looks blurry).
+                    val tiled = longStrip && sizePx != null && sizePx.height > TILE_PAGES_ABOVE_PX && sizePx.width > 0
+                    if (tiled && sizePx != null) {
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            TiledStrip(state.path, sizePx, filter, onLoaded = { loaded = true })
+                        }
+                    } else if (longStrip) {
                         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             AsyncImage(
                                 model = request,
@@ -360,6 +358,24 @@ fun PageThumb(state: PageState, index: Int, selected: Boolean, onClick: () -> Un
  * anything shorter is decoded at full size.
  */
 private const val MAX_DECODE_HEIGHT = 8000
+
+/** A very tall page as a stack of bands, each decoded from its own slice of the file, so no texture holds the whole strip and nothing is shrunk. */
+@Composable
+private fun TiledStrip(path: String, size: ImageSize, filter: ColorFilter?, onLoaded: () -> Unit) {
+    val context = LocalPlatformContext.current
+    Column(Modifier.fillMaxWidth()) {
+        tilesFor(size.height).forEach { tile ->
+            AsyncImage(
+                model = tileRequest(context, path, tile),
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                colorFilter = filter,
+                onSuccess = { onLoaded() },
+                modifier = Modifier.fillMaxWidth().aspectRatio(size.width.toFloat() / tile.height),
+            )
+        }
+    }
+}
 
 /** One band of a very tall page: the decoder reads only [tile]'s rows (see core/image/TileDecoding.kt). */
 private fun tileRequest(context: PlatformContext, path: String, tile: Tile): ImageRequest =

@@ -27,6 +27,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import app.thraize.nori.data.source.SourceState
@@ -65,14 +66,19 @@ class HomeViewModel(
     private var loadJob: Job? = null
 
     /** Sources that failed their last call, in display order, for the one-line strip. */
-    val offlineSources: StateFlow<List<SourceKind>> = repository.sourceStatus
-        .map { all -> all.filterValues { it.state == SourceState.Offline }.keys.sortedBy { it.ordinal } }
+    val offlineSources: StateFlow<List<SourceKind>> = combine(repository.sourceStatus, settings.noir) { all, _ ->
+        // Health is remembered per source, so a source Noir mode has since removed must not keep showing up here.
+        val on = repository.sourceKinds
+        all.filter { (kind, status) -> kind in on && status.state == SourceState.Offline }.keys.sortedBy { it.ordinal }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
         load()
         // Re-query when the 18+ opt-in changes.
         viewModelScope.launch { settings.matureEnabled.drop(1).collect { load() } }
+        // Noir mode adds or removes whole sources.
+        viewModelScope.launch { settings.noir.drop(1).collect { load() } }
         // Suggestions follow the shelf, so refresh when the user adds or removes a title.
         viewModelScope.launch { library.items.drop(1).collect { load() } }
     }
@@ -98,6 +104,12 @@ class HomeViewModel(
     /** The Retry strip: forget recent failures so sources that just failed are asked again, then reload. */
     fun retry() {
         repository.retrySources()
+        load()
+    }
+
+    /** Pull to refresh: forget what the sources remembered, then load everything again. */
+    fun refresh() {
+        repository.forgetCaches()
         load()
     }
 
@@ -213,8 +225,9 @@ class HomeViewModel(
      */
     private suspend fun discovery(): Discovery {
         val shelf = (library.items.value + downloads.saved.value.values.map { it.manga }).distinctBy { it.id }
+            .filter { settings.isVisible(it.id) }
         val known = shelf.associateBy { it.id }
-        val history = progress.progress.value.entries.sortedByDescending { it.value.sequence }
+        val history = progress.progress.value.entries.filter { settings.isVisible(it.key) }.sortedByDescending { it.value.sequence }
 
         // Titles read but not kept or downloaded: look them up once so their tags count too.
         val viewed = history.map { it.key }
@@ -229,7 +242,7 @@ class HomeViewModel(
             .take(10)
 
         val continueIds = continueItems.mapTo(HashSet()) { it.id }
-        val viewedItems = recent.items.value.filter { it.id !in continueIds }.take(12)
+        val viewedItems = recent.items.value.filter { it.id !in continueIds && settings.isVisible(it.id) }.take(12)
         val leading = buildList {
             if (continueItems.isNotEmpty()) add(Rail("continue", "Continue reading", NoriIcons.Play, continueItems))
             // Titles opened lately, even if nothing was read: easy to get back to.

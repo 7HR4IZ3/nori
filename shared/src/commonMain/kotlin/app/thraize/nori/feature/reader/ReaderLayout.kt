@@ -27,7 +27,18 @@ fun buildSpreads(
     double: Boolean,
     coverAlone: Boolean,
     widePages: Set<Int> = emptySet(),
+    /**
+     * Where each chapter begins, when several flow together (continuous reading). Pairing and the lone cover restart at
+     * every chapter, so a chapter's last page is never paired with the next chapter's first.
+     */
+    chapterStarts: List<Int> = emptyList(),
 ): List<Spread> {
+    if (chapterStarts.size > 1 && total > 0) {
+        return (chapterStarts + total).zipWithNext().flatMap { (from, to) ->
+            buildSpreads(to - from, double, coverAlone, widePages.filter { it in from until to }.mapTo(HashSet()) { it - from })
+                .map { Spread(it.first + from, it.second?.plus(from)) }
+        }
+    }
     if (total <= 0) return listOf(Spread(0, null))
     val spreads = mutableListOf<Spread>()
     if (!double) {
@@ -62,11 +73,11 @@ fun pageOf(spread: Spread, total: Int): Int = spread.first.coerceAtMost((total -
 /**
  * Where a spread's pages sit when the book's spine is on the left of the reader's own frame
  * (right-to-left reading simply mirrors that frame): the first page of a pair on the left, the second
- * on the right. A lone page is the book's cover (right side) when it opens the chapter, and the leftover
+ * on the right. A lone page is the book's cover (right side) when it opens a chapter, and the leftover
  * last page (left side) otherwise.
  */
-fun ownSlots(spread: Spread, indexInList: Int, total: Int): Slots = when {
+fun ownSlots(spread: Spread, indexInList: Int, total: Int, chapterStarts: Set<Int> = emptySet()): Slots = when {
     spread.second != null -> Slots(spread.first, spread.second)
-    indexInList == 0 -> Slots(null, spread.first)      // cover
+    indexInList == 0 || spread.first in chapterStarts -> Slots(null, spread.first) // cover
     else -> Slots(spread.first, null)                  // last odd page
 }

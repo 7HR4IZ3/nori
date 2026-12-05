@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.components.PullToRefresh
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.PillButton
@@ -66,7 +67,13 @@ fun UpdatesScreen(
     val sections = remember(ui.items) { groupUpdates(ui.items, today()) }
     val newCount = remember(ui.items) { ui.items.count { it.isNew } }
 
-    Column(modifier.fillMaxSize().statusBarsPadding()) {
+    PullToRefresh(
+        refreshing = ui.loading || ui.refreshing,
+        onRefresh = viewModel::refresh,
+        modifier = modifier.fillMaxSize(),
+        indicatorTop = 60.dp,
+    ) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -140,6 +147,7 @@ fun UpdatesScreen(
                 }
             }
         }
+    }
     }
 }
 

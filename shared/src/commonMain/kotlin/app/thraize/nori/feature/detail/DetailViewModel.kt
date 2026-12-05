@@ -3,6 +3,7 @@ package app.thraize.nori.feature.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.thraize.nori.data.LibraryStore
+import app.thraize.nori.data.chapterBase
 import app.thraize.nori.data.MangaProgress
 import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.ProgressStore
@@ -33,7 +34,13 @@ sealed interface DlStatus {
     data object Paused : DlStatus
 }
 
-data class ChapterRow(val chapter: Chapter, val status: DlStatus, val read: Boolean)
+/**
+ * One line of the chapter list. With "merge chapters" on, [chapter] is the whole-number chapter (21) and [parts] are the
+ * decimal ones folded into it (21.1, 21.5); [status] and [read] then cover all of them.
+ */
+data class ChapterRow(val chapter: Chapter, val status: DlStatus, val read: Boolean, val parts: List<Chapter> = emptyList()) {
+    val all: List<Chapter> get() = listOf(chapter) + parts
+}
 
 data class Resume(val chapterId: String, val label: String, val continuing: Boolean)
 
@@ -105,16 +112,35 @@ class DetailViewModel(
         val ordered = if (desc) r.chapters else r.chapters.asReversed()
         val readIds = l.reading?.readChapterIds.orEmpty()
         val savedById = l.saved?.chapters?.associateBy { it.chapter.id }.orEmpty()
-        val rows = ordered.map { ch ->
-            val dl = when (savedById[ch.id]?.state) {
-                null -> DlStatus.None
-                DownloadState.Queued -> DlStatus.Queued
-                DownloadState.Downloading -> l.progress[ch.id]?.let { DlStatus.Active(it.done, it.total) } ?: DlStatus.Queued
-                DownloadState.Done -> DlStatus.Done
-                DownloadState.Failed -> DlStatus.Failed
-                DownloadState.Paused -> DlStatus.Paused
+        fun statusOf(id: String): DlStatus = when (savedById[id]?.state) {
+            null -> DlStatus.None
+            DownloadState.Queued -> DlStatus.Queued
+            DownloadState.Downloading -> l.progress[id]?.let { DlStatus.Active(it.done, it.total) } ?: DlStatus.Queued
+            DownloadState.Done -> DlStatus.Done
+            DownloadState.Failed -> DlStatus.Failed
+            DownloadState.Paused -> DlStatus.Paused
+        }
+        // Merging folds 21.1, 21.5 ... into 21: one line per whole number, standing where its first member stood.
+        val groups: List<List<Chapter>> = if (!prefs.mergeChapters) {
+            ordered.map { listOf(it) }
+        } else {
+            val byBase = LinkedHashMap<String, MutableList<Chapter>>()
+            ordered.forEach { ch -> byBase.getOrPut(chapterBase(ch.number) ?: "id:${ch.id}") { mutableListOf() } += ch }
+            byBase.values.toList()
+        }
+        val rows = groups.map { members ->
+            val sorted = members.sortedBy { it.number?.toDoubleOrNull() ?: Double.MAX_VALUE }
+            val statuses = members.map { statusOf(it.id) }
+            val status = when {
+                statuses.all { it == DlStatus.Done } -> DlStatus.Done
+                statuses.any { it is DlStatus.Active } ->
+                    statuses.filterIsInstance<DlStatus.Active>().let { a -> DlStatus.Active(a.sumOf { it.done }, a.sumOf { it.total }) }
+                statuses.any { it == DlStatus.Queued } -> DlStatus.Queued
+                statuses.any { it == DlStatus.Failed } -> DlStatus.Failed
+                statuses.any { it == DlStatus.Paused } -> DlStatus.Paused
+                else -> DlStatus.None
             }
-            ChapterRow(ch, dl, ch.id in readIds)
+            ChapterRow(sorted.first(), status, members.all { it.id in readIds }, sorted.drop(1))
         }
         DetailUi(
             manga = r.manga,
@@ -135,6 +161,12 @@ class DetailViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailUi())
 
     init {
+        load()
+    }
+
+    /** Pull to refresh: forget what is remembered about this title, then load it (and its chapters) again. */
+    fun refresh() {
+        repository.forgetCaches()
         load()
     }
 
@@ -228,7 +260,7 @@ class DetailViewModel(
 
     /** Marks the chosen chapters read (or unread) without opening them. */
     fun markRead(ids: Set<String>, read: Boolean) {
-        val chapters = remote.value.chapters.filter { it.id in ids }
+        val chapters = remote.value.chapters.filter { it.id in expand(ids) }
         if (chapters.isEmpty()) return
         if (read) {
             val newest = chapters.first() // the list is newest first
@@ -261,49 +293,52 @@ class DetailViewModel(
 
     // region Downloads
 
-    fun download(chapter: Chapter) {
-        val manga = remote.value.manga ?: return
-        downloads.enqueue(manga, listOf(chapter))
-    }
+    /** A line of the list stands for its merged parts too: saving, removing and marking read apply to all of them. */
+    private fun expand(ids: Set<String>): Set<String> =
+        ids + state.value.rows.filter { it.chapter.id in ids }.flatMap { row -> row.parts.map { it.id } }
 
-    fun removeDownload(chapter: Chapter) = downloads.remove(mangaId, setOf(chapter.id))
+    fun download(row: ChapterRow) = enqueue(row.all)
+
+    fun removeDownload(row: ChapterRow) = downloads.remove(mangaId, row.all.map { it.id }.toSet())
 
     fun retryDownloads() = downloads.resumeAll()
 
-    fun saveAll() = enqueue(state.value.rows)
+    fun saveAll() = enqueue(state.value.rows.flatMap { it.all })
 
-    fun saveUnread() = enqueue(state.value.rows.filterNot { it.read })
+    fun saveUnread() = enqueue(state.value.rows.filterNot { it.read }.flatMap { it.all })
 
     /** The next [count] chapters starting from where the reader left off (or from chapter 1). */
     fun saveNext(count: Int) {
         val ascending = state.value.rows.asReversed()
         val lastRead = progressStore.progress.value[mangaId]?.lastChapterId
-        val from = ascending.indexOfFirst { it.chapter.id == lastRead }.coerceAtLeast(0)
-        enqueue(ascending.drop(from).filter { it.needsDownload() }.take(count))
+        val from = ascending.indexOfFirst { row -> row.all.any { it.id == lastRead } }.coerceAtLeast(0)
+        enqueue(ascending.drop(from).filter { row -> row.all.any { needsDownload(it.id) } }.take(count).flatMap { it.all })
     }
 
     fun removeAllDownloads() = downloads.removeManga(mangaId)
 
     /** Save an arbitrary hand-picked set of chapters. */
-    fun downloadMany(ids: Set<String>) = enqueue(state.value.rows.filter { it.chapter.id in ids })
+    fun downloadMany(ids: Set<String>) = enqueue(state.value.rows.filter { it.chapter.id in ids }.flatMap { it.all })
 
     /** Delete the saved copies of the given chapters (also cancels any still queued). */
     fun removeMany(ids: Set<String>) {
         val actionable = state.value.rows
             .filter { it.chapter.id in ids && it.status != DlStatus.None }
-            .map { it.chapter.id }
+            .flatMap { row -> row.all.map { it.id } }
             .toSet()
         if (actionable.isNotEmpty()) downloads.remove(mangaId, actionable)
     }
 
-    private fun ChapterRow.needsDownload() =
-        status == DlStatus.None || status == DlStatus.Failed || status == DlStatus.Paused
+    private fun needsDownload(chapterId: String): Boolean {
+        val state = downloads.saved.value[mangaId]?.chapters?.firstOrNull { it.chapter.id == chapterId }?.state
+        return state == null || state == DownloadState.Failed || state == DownloadState.Paused
+    }
 
-    private fun enqueue(rows: List<ChapterRow>) {
+    private fun enqueue(chapters: List<Chapter>) {
         val manga = remote.value.manga ?: return
         // Never re-queue what is already saved or in flight.
-        val chosen = rows.filter { it.needsDownload() }
-        if (chosen.isNotEmpty()) downloads.enqueue(manga, chosen.map { it.chapter })
+        val chosen = chapters.filter { needsDownload(it.id) }
+        if (chosen.isNotEmpty()) downloads.enqueue(manga, chosen)
     }
 
     // endregion

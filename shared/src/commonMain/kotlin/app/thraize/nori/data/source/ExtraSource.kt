@@ -28,6 +28,17 @@ interface ExtraSource {
     /** Name (and author) matches for [query], best first. */
     suspend fun search(query: String, limit: Int): List<Manga>
 
+    /**
+     * Page [page] (0-based) of the popular / newest / one-genre feed, for screens that load more as you scroll. A source
+     * that can't page hands over its one batch on page 0 and nothing after, which simply ends the list.
+     */
+    suspend fun popularPage(page: Int, limit: Int): List<Manga> = if (page == 0) popular(limit) else emptyList()
+    suspend fun latestPage(page: Int, limit: Int): List<Manga> = if (page == 0) latest(limit) else emptyList()
+    suspend fun genrePage(genre: String, page: Int, limit: Int): List<Manga> = if (page == 0) byGenre(genre, limit) else emptyList()
+
+    /** Drops whatever this source remembers, so the next request asks the site again (pull to refresh). */
+    fun forget() {}
+
     suspend fun manga(id: String): Manga
     suspend fun chapters(mangaId: String): List<Chapter>
 

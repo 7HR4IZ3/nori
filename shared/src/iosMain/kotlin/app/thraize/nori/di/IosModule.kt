@@ -2,6 +2,8 @@ package app.thraize.nori.di
 
 import app.thraize.nori.core.media.IosMediaSaver
 import app.thraize.nori.core.media.MediaSaver
+import app.thraize.nori.core.ui.AppIconSwitcher
+import app.thraize.nori.core.ui.IosAppIconSwitcher
 import app.thraize.nori.core.storage.AppDirs
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.FileSystem
@@ -28,5 +30,6 @@ private fun directory(kind: NSSearchPathDirectory): String {
 fun iosModule() = module {
     single<FileSystem> { FileSystem.SYSTEM }
     single<MediaSaver> { IosMediaSaver() }
+    single<AppIconSwitcher> { IosAppIconSwitcher() }
     single { AppDirs(data = directory(NSApplicationSupportDirectory).toPath(), cache = directory(NSCachesDirectory).toPath()) }
 }

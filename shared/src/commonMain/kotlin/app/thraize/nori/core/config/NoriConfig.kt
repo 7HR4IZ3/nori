@@ -42,4 +42,12 @@ object NoriConfig {
     const val MANGAPILL_WEB = "https://mangapill.com/"
     const val MANGAPILL_INTERVAL_MS = 800L
     const val WEEBCENTRAL_INTERVAL_MS = 1_200L
+
+    /** nhentai's public v2 API. Read-only and keyless; it asks for a descriptive User-Agent, which every request carries. */
+    const val NHENTAI_API = "https://nhentai.net/api/v2"
+    const val NHENTAI_INTERVAL_MS = 900L
+
+    /** Omega Scans' public JSON API (the one its own website calls). */
+    const val OMEGASCANS_API = "https://api.omegascans.org"
+    const val OMEGASCANS_INTERVAL_MS = 700L
 }

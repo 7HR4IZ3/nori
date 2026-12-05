@@ -22,6 +22,7 @@ import io.ktor.http.encodeURLParameter
 import kotlin.time.Duration.Companion.minutes
 
 private const val PREFIX = "wc-"
+private const val PAGE = 32
 private val ULID = Regex("[0-9A-Z]{26}")
 
 fun weebCentralMangaId(seriesId: String) = "$PREFIX$seriesId"
@@ -43,6 +44,12 @@ class WeebCentralSource(
     private val listCache = TtlCache<String, List<WcCard>>(10.minutes)
     private val detailCache = TtlCache<String, Manga>(10.minutes)
     private val chapterCache = TtlCache<String, List<Chapter>>(10.minutes)
+
+    override fun forget() {
+        listCache.clear()
+        detailCache.clear()
+        chapterCache.clear()
+    }
 
     override suspend fun popular(limit: Int): List<Manga> = list("", "Popularity", limit)
 
@@ -101,6 +108,18 @@ class WeebCentralSource(
         }
     }
 
+    override suspend fun popularPage(page: Int, limit: Int): List<Manga> = pageOf("", "Popularity", page, limit)
+
+    override suspend fun latestPage(page: Int, limit: Int): List<Manga> = pageOf("", "Latest Updates", page, limit)
+
+    override suspend fun genrePage(genre: String, page: Int, limit: Int): List<Manga> = try {
+        listCache.getOrLoad("g:${genre.lowercase()}:$page") {
+            parseCards(html.get("$base/search/data?${query("", "Popularity", PAGE, page * PAGE)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}"))
+        }.take(limit).map { it.toDomain() }
+    } catch (e: ApiException.Http) {
+        if (e.status == 400) emptyList() else throw e
+    }
+
     override suspend fun byGenre(genre: String, limit: Int): List<Manga> = try {
         listCache.getOrLoad("t:${genre.lowercase()}") {
             parseCards(html.get("$base/search/data?${query("", "Popularity", 24)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}"))
@@ -131,8 +150,13 @@ class WeebCentralSource(
         listCache.getOrLoad("$sort|${text.lowercase()}") { parseCards(html.get("$base/search/data?${query(text, sort, 32)}")) }
             .take(limit).map { it.toDomain() }
 
-    private fun query(text: String, sort: String, limit: Int) =
-        "text=${text.encodeURLParameter(spaceToPlus = true)}&limit=$limit&offset=0&sort=${sort.encodeURLParameter(spaceToPlus = true)}" +
+    private suspend fun pageOf(text: String, sort: String, page: Int, limit: Int): List<Manga> =
+        listCache.getOrLoad("$sort|${text.lowercase()}|p$page") {
+            parseCards(html.get("$base/search/data?${query(text, sort, PAGE, page * PAGE)}"))
+        }.take(limit).map { it.toDomain() }
+
+    private fun query(text: String, sort: String, limit: Int, offset: Int = 0) =
+        "text=${text.encodeURLParameter(spaceToPlus = true)}&limit=$limit&offset=$offset&sort=${sort.encodeURLParameter(spaceToPlus = true)}" +
             "&order=Descending&official=Any&display_mode=Full+Display"
 
     private fun WcCard.toDomain() = Manga(

@@ -59,6 +59,12 @@ class MangaPillSource(
     private val detailCache = TtlCache<Int, Manga>(10.minutes)
     private val chapterCache = TtlCache<Int, List<Chapter>>(10.minutes)
 
+    override fun forget() {
+        listCache.clear()
+        detailCache.clear()
+        chapterCache.clear()
+    }
+
     override suspend fun popular(limit: Int): List<Manga> =
         listCache.getOrLoad("home") { parseCards(html.get("$base/")) }.take(limit).map { it.toDomain() }
 

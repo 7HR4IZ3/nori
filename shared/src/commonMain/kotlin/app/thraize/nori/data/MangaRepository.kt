@@ -35,14 +35,34 @@ import kotlinx.coroutines.sync.withPermit
 class MangaRepository(
     private val api: MangaDexApi,
     private val settings: Settings,
-    /** Every other reading source; browse and search fan out to all of them at once. */
-    private val extras: List<ExtraSource>,
+    /** Every other reading source that is installed; browse and search fan out to the ones that are on. */
+    private val installed: List<ExtraSource>,
     private val scores: CommunityScores,
     private val health: SourceHealth = SourceHealth(),
     private val random: Random = Random.Default,
 ) {
+    /**
+     * The sources that are on right now: everything installed, minus the adult-only ones unless Noir mode is on.
+     * Read on every call, so switching Noir mode changes what the very next request fans out to.
+     */
+    private val extras: List<ExtraSource>
+        get() = if (settings.current.noir) installed else installed.filterNot { it.kind.noirOnly }
+
     /** Whether each source is answering, learned from the calls below. */
     val sourceStatus: StateFlow<Map<SourceKind, SourceStatus>> get() = health.status
+
+    /**
+     * Pull to refresh: forget everything remembered about lists, titles and chapters, in MangaDex and every source,
+     * so the reload that follows asks the sites again instead of answering from memory.
+     */
+    fun forgetCaches() {
+        listCache.clear()
+        mangaCache.clear()
+        chapterCache.clear()
+        recentCache.clear()
+        alternativesCache.clear()
+        installed.forEach { it.forget() }
+    }
 
     /** Forget recent failures: the next browse asks every source again (the Retry strip on Home). */
     fun retrySources() = health.forgetFailures()
@@ -146,6 +166,24 @@ class MangaRepository(
 
     suspend fun popularFrom(kind: SourceKind, limit: Int = 15): List<Manga> =
         remember(extras.first { it.kind == kind }.let { s -> tracked(kind, skipIfDown = true) { s.popular(limit) } })
+
+    /** One genre (by name) of one other source, for tapping a tag on a title from that source. */
+    suspend fun genreFrom(kind: SourceKind, genre: String, limit: Int = 40): List<Manga> =
+        remember(extras.first { it.kind == kind }.let { s -> tracked(kind, skipIfDown = true) { s.byGenre(genre, limit) } })
+
+    /** Page [page] (0-based) of one other source's popular, newest or one-genre feed: what endless-scroll screens load. */
+    suspend fun extraPage(kind: SourceKind, feed: FeedKind, genre: String?, page: Int, limit: Int): List<Manga> =
+        remember(
+            extras.first { it.kind == kind }.let { s ->
+                tracked(kind, skipIfDown = true) {
+                    when (feed) {
+                        FeedKind.Popular -> s.popularPage(page, limit)
+                        FeedKind.Latest -> s.latestPage(page, limit)
+                        FeedKind.Genre -> s.genrePage(genre.orEmpty(), page, limit)
+                    }
+                }
+            },
+        )
 
     suspend fun latestFrom(kind: SourceKind, limit: Int = 15): List<Manga> =
         remember(extras.first { it.kind == kind }.let { s -> tracked(kind, skipIfDown = true) { s.latest(limit) } })
@@ -298,7 +336,7 @@ class MangaRepository(
      * network is down and the error is rethrown so the screen can say so.
      */
     suspend fun recentChapters(mangaIds: List<String>, perTitle: Int = 4): List<Chapter> {
-        val ids = mangaIds.distinct().take(MAX_UPDATE_TITLES)
+        val ids = mangaIds.distinct().filter { settings.isVisible(it) }.take(MAX_UPDATE_TITLES)
         if (ids.isEmpty()) return emptyList()
         val languages = settings.current.languages
         val ratings = settings.allowedRatings().map { it.api }
@@ -442,6 +480,9 @@ class MangaRepository(
         const val UPDATE_PARALLELISM = 4
     }
 }
+
+/** Which feed of a source [MangaRepository.extraPage] reads. */
+enum class FeedKind { Popular, Latest, Genre }
 
 /** A chapter found in another source: which title it belongs to there and the chapter itself. */
 data class ChapterElsewhere(val manga: Manga, val chapter: Chapter)

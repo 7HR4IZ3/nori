@@ -317,14 +317,14 @@ private fun ReaderBody(
     } else {
         chosenLayout
     }
-    val spreads = remember(total, layout.double, layout.coverAlone, ui.pageAspects, ui.settings.autoWidePages) {
+    val spreads = remember(total, layout.double, layout.coverAlone, ui.pageAspects, ui.settings.autoWidePages, ui.segments) {
         // A scan wider than it is tall is a two-page spread already: it always gets its own view.
         val widePages = if (ui.settings.autoWidePages) {
             ui.pageAspects.filter { (i, a) -> i < total && a > 0.01f && a < 1f }.keys
         } else {
             emptySet()
         }
-        buildSpreads(total, layout.double, layout.coverAlone, widePages)
+        buildSpreads(total, layout.double, layout.coverAlone, widePages, ui.segments.map { it.start })
     }
     /** "Previous / next page" from the bottom bar, delivered to whichever reading mode is active. */
     val pageCommands = remember { PageNav() }
@@ -443,7 +443,8 @@ private fun ReaderBody(
                             spreads, start, layout, pc, onSpread, onToggleHud, pageCommands,
                             onPull = ::setPull, onPullEnd = ::endPull,
                             reduceMotion = reduceMotion,
-                            chainChapters = ui.settings.chainChapters,
+                            // Continuous reading has no end-of-chapter step: the next chapter is already below.
+                            chainChapters = ui.settings.chainChapters && !ui.settings.continuous,
                         )
                         ReaderMode.Swipe -> SwipeReader(spreads, start, layout, pc, onSpread, onToggleHud, pageCommands, reduceMotion)
                         ReaderMode.Flip -> FlipReader(
@@ -560,7 +561,7 @@ private fun ReaderBody(
         // Quiet page counter while the HUD is hidden.
         if (!hudVisible) {
             Text(
-                "${page + 1} / $total",
+                "${ui.localPage(page) + 1} / ${ui.localTotal(page)}",
                 style = NoriType.small,
                 color = c.inkSoft,
                 modifier = Modifier
@@ -583,8 +584,8 @@ private fun ReaderBody(
         AnimatedVisibility(hudVisible, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             BottomHud(
                 ui = ui,
-                page = page,
-                total = total,
+                page = ui.localPage(page),
+                total = ui.localTotal(page),
                 // The arrows point where the page goes: in right-to-left paging, "left" is the next page.
                 onTurn = { visualRight ->
                     onHudInteract()
@@ -633,7 +634,7 @@ private fun SpreadView(spread: Spread, indexInList: Int, layout: ReaderLayout, p
             Box(Modifier.weight(1f)) { PageSlot(second, pc) }
         }
         else -> {
-            val own = ownSlots(spread, indexInList, total)
+            val own = ownSlots(spread, indexInList, total, pc.chapterStarts)
             // Own frame is left-to-right; right-to-left reading just swaps the sides.
             val left = if (layout.rtl) own.right else own.left
             val right = if (layout.rtl) own.left else own.right
@@ -836,7 +837,7 @@ private fun FlipReader(
         val aspects = pcNow.ui.pageAspects
         return when {
             isBook(lower) -> {
-                val rightPage = ownSlots(a, lower, total).right
+                val rightPage = ownSlots(a, lower, total, pcNow.chapterStarts).right
                 fittedAtSpine(if (rightPage != null) aspects[rightPage] else null, Rect(w / 2f, 0f, w, h))
             }
             !layout.double || a.second == null -> fitted(aspects[a.first].takeIf { a.first < total }, Rect(0f, 0f, w, h))
@@ -1022,8 +1023,8 @@ private fun FlipReader(
             val a = spreads[lo]
             val b = spreads[lo + 1]
             if (isBook(lo)) {
-                val sa = ownSlots(a, lo, total)
-                val sb = ownSlots(b, lo + 1, total)
+                val sa = ownSlots(a, lo, total, pc.chapterStarts)
+                val sb = ownSlots(b, lo + 1, total, pc.chapterStarts)
                 PaperFold(
                     corner = corner, grabY = grabY, leaf = leafRect(lo), hinge = hingeOf(lo), mirror = layout.rtl, book = true,
                     front = { PageSlot(sa.right, pc, align = Alignment.CenterStart, allowScroll = false) },
@@ -1310,12 +1311,15 @@ private fun PagePicker(
     onPick: (Int) -> Unit,
 ) {
     val c = Nori.colors
-    val total = ui.pages.size
-    val state = rememberLazyGridState(initialFirstVisibleItemIndex = ((current / 4) * 4 - 4).coerceAtLeast(0))
+    // Pages of the chapter you are in (in continuous reading the list holds several); numbers are that chapter's own.
+    val start = ui.segmentAt(current)?.start ?: 0
+    val total = ui.localTotal(current)
+    val here = current - start
+    val state = rememberLazyGridState(initialFirstVisibleItemIndex = ((here / 4) * 4 - 4).coerceAtLeast(0))
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Go to page", style = NoriType.sectionTitle, color = c.ink, modifier = Modifier.weight(1f))
-            Text("${current + 1} / $total", style = NoriType.chip, color = c.inkSoft)
+            Text("${here + 1} / $total", style = NoriType.chip, color = c.inkSoft)
         }
         Spacer(Modifier.height(14.dp))
         LazyVerticalGrid(
@@ -1327,10 +1331,10 @@ private fun PagePicker(
         ) {
             items(total, key = { it }) { i ->
                 PageThumb(
-                    state = ui.pages[i],
+                    state = ui.pages[start + i],
                     index = i,
-                    selected = i == current,
-                    onClick = { onPick(i) },
+                    selected = start + i == current,
+                    onClick = { onPick(start + i) },
                     modifier = Modifier.aspectRatio(0.72f),
                 )
             }

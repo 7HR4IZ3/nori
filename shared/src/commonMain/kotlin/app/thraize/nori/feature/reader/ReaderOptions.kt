@@ -181,6 +181,16 @@ fun ReaderOptionsPanel(
         }
         add {
             SettingRow(
+                "Continuous", hint = "Next chapter flows on without a break", icon = NoriIcons.ChevronsDown, tint = tints[4 % tints.size], compact = compact,
+            ) { NoriSwitch(data.continuous, { on -> onChange { it.copy(continuous = on) } }) }
+        }
+        add {
+            SettingRow(
+                "Merge chapters", hint = "21, 21.1, 21.5 become one chapter", icon = NoriIcons.Library, tint = tints[2 % tints.size], compact = compact,
+            ) { NoriSwitch(data.mergeChapters, { on -> onChange { it.copy(mergeChapters = on) } }) }
+        }
+        add {
+            SettingRow(
                 "Auto-next chapter", hint = "Open the next chapter at the end", icon = NoriIcons.ChevronsRight, tint = tints[3], compact = compact,
             ) { NoriSwitch(data.chainChapters, { on -> onChange { it.copy(chainChapters = on) } }) }
         }

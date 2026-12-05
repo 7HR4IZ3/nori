@@ -92,14 +92,17 @@ class UpdatesViewModel(
         // Language and mature-content choices change which chapters exist for a title.
         viewModelScope.launch {
             settings.data
-                .map { it.languages to it.matureEnabled }
+                .map { Triple(it.languages, it.matureEnabled, it.noir) }
                 .distinctUntilChanged()
                 .drop(1)
                 .collect { load(silent = true) }
         }
     }
 
-    fun refresh() = load()
+    fun refresh() {
+        repository.forgetCaches()
+        load()
+    }
 
     fun markAllSeen() {
         val newest = _state.value.items.mapNotNull { it.chapter.publishedAt }.maxOrNull()
@@ -115,7 +118,7 @@ class UpdatesViewModel(
             val muted = settings.current.mutedSources
             val shelf = (library.items.value + downloads.saved.value.values.map { it.manga })
                 .distinctBy { it.id }
-                .filter { it.source.name !in muted }
+                .filter { it.source.name !in muted && settings.isVisible(it.id) }
             _state.update {
                 it.copy(
                     loading = if (silent) it.loading else true,

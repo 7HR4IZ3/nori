@@ -9,7 +9,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 @Composable
-actual fun SystemBarsEffect(darkTheme: Boolean) {
+actual fun SystemBarsEffect(darkTheme: Boolean, followSystem: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
     SideEffect {

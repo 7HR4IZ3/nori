@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.nav.BrowseSpec
 import app.thraize.nori.core.nav.Navigator
 import app.thraize.nori.core.nav.Route
 import app.thraize.nori.core.nav.StackHost
@@ -61,6 +63,7 @@ import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.NoriTheme
 import app.thraize.nori.core.util.QuickAction
 import app.thraize.nori.core.util.QuickActions
+import app.thraize.nori.data.NoirMode
 import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.data.Settings
 import app.thraize.nori.data.ThemeMode
@@ -72,10 +75,12 @@ import app.thraize.nori.feature.downloads.DownloadQueueScreen
 import app.thraize.nori.feature.downloads.DownloadsScreen
 import app.thraize.nori.feature.explore.ExploreScreen
 import app.thraize.nori.feature.genre.GenreBrowserScreen
-import app.thraize.nori.feature.genre.GenreScreen
+import app.thraize.nori.feature.browse.BrowseScreen
 import app.thraize.nori.feature.home.HomeScreen
 import app.thraize.nori.feature.library.LibraryScreen
 import app.thraize.nori.feature.reader.ReaderScreen
+import app.thraize.nori.domain.SourceKind
+import app.thraize.nori.feature.home.Rail
 import app.thraize.nori.feature.updates.UpdatesScreen
 import app.thraize.nori.feature.you.YouScreen
 import app.thraize.nori.core.image.regionDecoderFactory
@@ -103,14 +108,17 @@ fun App() {
 
     val settings: Settings = koinInject()
     val data by settings.data.collectAsState()
+    // The launcher icon lives outside the app's own data: make it match the Noir setting at launch.
+    val noirMode: NoirMode = koinInject()
+    LaunchedEffect(Unit) { noirMode.syncIcon() }
     val dark = when (data.theme) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark -> true
     }
 
-    NoriTheme(darkTheme = dark) {
-        SystemBarsEffect(dark)
+    NoriTheme(darkTheme = dark, noir = data.noir) {
+        SystemBarsEffect(dark, followSystem = data.theme == ThemeMode.System)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             CompositionLocalProvider(
                 LocalLandscape provides (maxWidth > maxHeight),
@@ -181,6 +189,7 @@ private fun NoriRoot() {
                     onOpenOffline = { tabIndex = Tab.Offline.ordinal },
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onContinue = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
+                    onOpenRail = { rail -> nav.push(railRoute(rail)) },
                 )
                 Tab.Updates -> UpdatesScreen(
                     onOpenChapter = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
@@ -209,6 +218,8 @@ private fun NoriRoot() {
 
     // Stories and chapters stack over the tabs, iOS style: they slide in from the right, and a swipe
     // from the left edge takes you back. (The reader keeps its edges for turning pages.)
+    CompositionLocalProvider(LocalDockController provides dockController) {
+    Box(Modifier.fillMaxSize()) {
     StackHost(
         nav = nav,
         edgeSwipe = { it !is Route.Reader },
@@ -248,38 +259,12 @@ private fun NoriRoot() {
                 )
 
                 if (!wide) {
-                    // Content fades out behind the dock instead of showing through it. Both slip away while a
-                    // sheet or dialog needs the whole screen (see HideDockWhile).
-                    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    AnimatedVisibility(
-                        visible = !dockController.hidden,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(navBar + 120.dp)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Nori.colors.canvas.copy(alpha = 0.97f)))),
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = !dockController.hidden,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        enter = fadeIn() + slideInVertically { it },
-                        exit = fadeOut() + slideOutVertically { it },
-                    ) {
-                        NoriDock(
-                            selected = tab,
-                            onSelect = { focusSearch = false; tabIndex = it.ordinal },
-                            badges = if (downloading) setOf(Tab.Offline) else emptySet(),
-                            modifier = Modifier
-                                .navigationBarsPadding()
-                                .padding(bottom = 14.dp),
-                        )
-                    }
+                    BottomDock(
+                        selected = tab,
+                        onSelect = { focusSearch = false; tabIndex = it.ordinal },
+                        badges = if (downloading) setOf(Tab.Offline) else emptySet(),
+                        hidden = dockController.hidden,
+                    )
                 }
             }
         },
@@ -290,6 +275,9 @@ private fun NoriRoot() {
                 onBack = { nav.pop() },
                 onRead = { chapterId -> nav.push(Route.Reader(route.mangaId, chapterId)) },
                 onOpenManga = { nav.push(Route.Detail(it)) },
+                onOpenTag = { nav.push(Route.Browse(BrowseSpec.Tag(it.name, it.id))) },
+                onOpenSource = { nav.push(Route.Browse(BrowseSpec.Source(it))) },
+                onOpenSimilar = { nav.push(Route.Browse(it)) },
             )
             is Route.Reader -> ReaderScreen(
                 mangaId = route.mangaId,
@@ -304,19 +292,69 @@ private fun NoriRoot() {
             is Route.GenreBrowser -> PushedScreen {
                 GenreBrowserScreen(
                     onBack = { nav.pop() },
-                    onOpenTag = { nav.push(Route.Genre(it.id, it.name)) },
+                    onOpenTag = { nav.push(Route.Browse(BrowseSpec.Tag(it.name, it.id))) },
                 )
             }
-            is Route.Genre -> PushedScreen {
-                GenreScreen(
-                    tagId = route.tagId,
-                    title = route.name,
+            is Route.Browse -> PushedScreen {
+                BrowseScreen(
+                    spec = route.spec,
                     onBack = { nav.pop() },
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                 )
             }
             is Route.DownloadQueue -> PushedScreen { DownloadQueueScreen(onBack = { nav.pop() }) }
         }
+    }
+
+    // A story's page keeps the dock, so you can jump to any tab from it. Tapping a tab leaves the story.
+    if (!wide && nav.top is Route.Detail) {
+        Box(Modifier.fillMaxSize()) {
+            BottomDock(
+                selected = tab,
+                onSelect = { focusSearch = false; nav.stack.clear(); tabIndex = it.ordinal },
+                badges = if (downloading) setOf(Tab.Offline) else emptySet(),
+                hidden = dockController.hidden,
+            )
+        }
+    }
+    }
+    }
+}
+
+/**
+ * The floating tab dock with the soft fade behind it, pinned to the bottom of its [BoxScope]. Content fades out behind
+ * the dock instead of showing through it. Both slip away while a sheet or dialog needs the whole screen (see HideDockWhile).
+ */
+@Composable
+private fun BoxScope.BottomDock(selected: Tab, onSelect: (Tab) -> Unit, badges: Set<Tab>, hidden: Boolean) {
+    val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    AnimatedVisibility(
+        visible = !hidden,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(navBar + 120.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Nori.colors.canvas.copy(alpha = 0.97f)))),
+        )
+    }
+    AnimatedVisibility(
+        visible = !hidden,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = fadeIn() + slideInVertically { it },
+        exit = fadeOut() + slideOutVertically { it },
+    ) {
+        NoriDock(
+            selected = selected,
+            onSelect = onSelect,
+            badges = badges,
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(bottom = 14.dp),
+        )
     }
 }
 
@@ -327,4 +365,19 @@ private fun NoriRoot() {
 @Composable
 private fun PushedScreen(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Nori.colors.canvas).horizontalSafeArea()) { content() }
+}
+
+/**
+ * Where a Home row's arrow goes: a source's row to that whole source, a genre's row to that genre across every source,
+ * and every other row (Trending, New, For you ...) to a page that starts with the row's titles. All of them load more.
+ */
+private fun railRoute(rail: Rail): Route {
+    val key = rail.id.substringBefore(':')
+    val rest = rail.id.substringAfter(':', "")
+    val spec: BrowseSpec = when (key) {
+        "source" -> SourceKind.entries.firstOrNull { it.name == rest }?.let { BrowseSpec.Source(it) }
+        "genre", "tag" -> rest.takeIf { it.isNotEmpty() }?.let { BrowseSpec.Tag(rail.label, it) }
+        else -> null
+    } ?: BrowseSpec.Section(rail.id, rail.label, rail.items)
+    return Route.Browse(spec)
 }

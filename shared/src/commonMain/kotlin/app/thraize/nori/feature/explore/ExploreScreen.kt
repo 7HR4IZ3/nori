@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.border
 import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.core.ui.HideDockWhile
+import app.thraize.nori.core.ui.components.PullToRefresh
 import app.thraize.nori.core.ui.components.SourceIcon
 import app.thraize.nori.core.ui.components.SourceMenu
 import app.thraize.nori.core.ui.components.SourceMenuDivider
@@ -143,7 +144,14 @@ fun ExploreScreen(
     // Genre filters, sorting and year are MangaDex's; they only apply while MangaDex is part of the search.
     val dexInScope = ui.scope.isEmpty() || SourceKind.MangaDex in ui.scope
 
-    Box(modifier.fillMaxSize()) {
+    PullToRefresh(
+        refreshing = ui.loading,
+        onRefresh = viewModel::refresh,
+        modifier = modifier.fillMaxSize(),
+        enabled = !showFilters,
+        indicatorTop = 84.dp,
+    ) {
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
@@ -388,6 +396,7 @@ fun ExploreScreen(
                     },
                 )
         }
+    }
     }
 }
 

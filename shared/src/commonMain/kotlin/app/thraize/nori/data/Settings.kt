@@ -3,6 +3,7 @@ package app.thraize.nori.data
 import app.thraize.nori.core.storage.AppScope
 import app.thraize.nori.core.storage.JsonStore
 import app.thraize.nori.domain.ContentRating
+import app.thraize.nori.domain.sourceOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,8 @@ enum class TapZones(val label: String, val edge: Float) {
 data class SettingsData(
     /** Erotica / pornographic titles stay hidden until the user explicitly opts in. */
     val matureEnabled: Boolean = false,
+    /** Noir mode: adds the adult-only sources and switches the app icon to its dark one. Implies [matureEnabled]. */
+    val noir: Boolean = false,
     val languages: List<String> = listOf("en"),
     val theme: ThemeMode = ThemeMode.System,
     /** Saved chapters default to the compressed quality: far less storage. */
@@ -79,6 +82,10 @@ data class SettingsData(
     val webtoonMode: Boolean = false,
     /** Open the next chapter automatically when the end of this one is reached. */
     val chainChapters: Boolean = true,
+    /** Scrolling only: the next chapter's pages simply follow the last page, with no end-of-chapter step in between. */
+    val continuous: Boolean = false,
+    /** Chapters like 21, 21.1 and 21.5 are shown as one "21" (with a small count), and read straight through as one. */
+    val mergeChapters: Boolean = true,
     /** Newest chapter publish time the user has acknowledged on the Updates tab (ISO-8601). */
     val updatesSeenAt: String? = null,
     /** Sources whose new chapters never show up in Updates or notifications (names of [app.thraize.nori.domain.SourceKind]). */
@@ -96,6 +103,7 @@ class Settings(
     val data: StateFlow<SettingsData> = _data.asStateFlow()
 
     val matureEnabled: Flow<Boolean> = data.map { it.matureEnabled }.distinctUntilChanged()
+    val noir: Flow<Boolean> = data.map { it.noir }.distinctUntilChanged()
 
     val current: SettingsData get() = _data.value
 
@@ -104,6 +112,12 @@ class Settings(
         val snapshot = _data.value
         app.scope.launch { store.write(snapshot) }
     }
+
+    /**
+     * Whether a title or chapter id may be shown anywhere: ones from adult-only sources stay out of the library,
+     * history, downloads and updates unless Noir mode is on. Nothing is deleted, so turning Noir back on restores them.
+     */
+    fun isVisible(id: String): Boolean = !sourceOf(id).noirOnly || current.noir
 
     fun allowedRatings(): List<ContentRating> =
         if (current.matureEnabled) ContentRating.entries

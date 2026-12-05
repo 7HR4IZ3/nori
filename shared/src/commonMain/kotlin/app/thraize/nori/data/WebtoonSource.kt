@@ -60,6 +60,13 @@ class WebtoonSource(
 
     private val lang: WtLanguage get() = webtoonLanguage(settings.current.languages)
 
+    override fun forget() {
+        rankingCache.clear()
+        searchCache.clear()
+        detailCache.clear()
+        chapterCache.clear()
+    }
+
     override suspend fun popular(limit: Int): List<Manga> = ranking("trending").take(limit).map { it.toDomain() }
 
     /** WEBTOON's pages carry no "recently updated" feed, so it adds nothing to those rows. */

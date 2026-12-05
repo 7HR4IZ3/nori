@@ -66,6 +66,8 @@ private fun SourceKind.mark(): SourceMark = when (this) {
     SourceKind.Webtoon -> SourceMark(Color(0xFF14A557), "W")
     SourceKind.MangaPill -> SourceMark(Color(0xFF8A5CF5), "P")
     SourceKind.WeebCentral -> SourceMark(Color(0xFF2F7DF6), "C")
+    SourceKind.NHentai -> SourceMark(Color(0xFFED2553), "N")
+    SourceKind.OmegaScans -> SourceMark(Color(0xFF1F1F27), "Ω")
 }
 
 /** The source of a title as a tiny round icon (say what it is with [contentDescription] for screen readers). */
@@ -219,7 +221,7 @@ fun StatusDot(status: MangaStatus) {
 
 /** Small rounded label, e.g. a genre. */
 @Composable
-fun TagChip(text: String, tint: Color, modifier: Modifier = Modifier) {
+fun TagChip(text: String, tint: Color, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Text(
         text,
         style = NoriType.chip,
@@ -228,6 +230,7 @@ fun TagChip(text: String, tint: Color, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(CircleShape)
             .background(tint)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }

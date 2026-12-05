@@ -11,6 +11,8 @@ private val SHORT = mapOf(
     SourceKind.Webtoon to listOf("wt"),
     SourceKind.MangaPill to listOf("pill", "pl"),
     SourceKind.WeebCentral to listOf("weeb", "wc"),
+    SourceKind.NHentai to listOf("nh"),
+    SourceKind.OmegaScans to listOf("omega", "om"),
 )
 
 private val FULL = mapOf(
@@ -19,6 +21,8 @@ private val FULL = mapOf(
     SourceKind.Webtoon to listOf("webtoon", "webtoons"),
     SourceKind.MangaPill to listOf("mangapill"),
     SourceKind.WeebCentral to listOf("weebcentral", "weeb central"),
+    SourceKind.NHentai to listOf("nhentai"),
+    SourceKind.OmegaScans to listOf("omegascans", "omega scans"),
 )
 
 private fun names(kind: SourceKind) = FULL.getValue(kind) + SHORT.getValue(kind)

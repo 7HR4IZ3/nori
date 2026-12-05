@@ -98,6 +98,14 @@ class ExploreViewModel(
                 reload()
             }
         }
+        // Noir mode adds or removes whole sources: refresh the scope menu, and drop a scope that no longer exists.
+        viewModelScope.launch {
+            settings.noir.drop(1).collect {
+                val kinds = repository.sourceKinds
+                _state.update { s -> s.copy(sources = kinds, scope = s.scope.filter { it in kinds }.toSet()) }
+                reload()
+            }
+        }
         // Genre chips for the filter sheet; the repository caches the dictionary.
         viewModelScope.launch {
             val tags = runCatching {
@@ -168,6 +176,12 @@ class ExploreViewModel(
     }
 
     fun clearFilters() = applyFilters(ExploreFilters())
+
+    /** Pull to refresh: the same search, asked of the sites again. */
+    fun refresh() {
+        repository.forgetCaches()
+        reload()
+    }
 
     fun reload() {
         job?.cancel()
