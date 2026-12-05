@@ -40,22 +40,32 @@ Nori is a manga reader built with **Kotlin Multiplatform** and **Compose Multipl
 - **Aggregation**: when a title has nothing readable on one source, Detail offers "Read from" another source that has the same title.
 - **Community scores** from AniList for titles on non-MangaDex sources.
 - **Surprise me**: a random source, then a random title.
+- **Paste a link** to a title in the search box to open it directly.
+- **People also read**: recommendations on a title's page, from AniList.
 
 **Library**
 - Shelves (Reading, Plan to read, Completed) and your own lists, set by long-pressing a title.
 - Filter chips, unread-count badges, and one merged card for titles that several sources carry.
-- New-chapter **Updates**, with per-source mute switches.
+- Sort by last read, date added, title or unread count.
+- New-chapter **Updates**, with per-source mute switches, and an "Expected today" row worked out from each series' release rhythm.
+- **Import** a CBZ, ZIP or PDF from your device. Volumes imported one by one gather under one title.
+- **Backup and restore** of your library, progress, bookmarks, lists and settings to a single file.
+- **Reading stats** with a yearly recap.
 
 **Reader**
 - Three modes: **Scroll**, **Swipe** and **Flip**. Flip has paper-curl page-turn physics.
 - 1 or 2 pages at a time, side by side or stacked, cover alone or paired, left-to-right or right-to-left.
 - Zoom, brightness and trim-margin sliders, tap-to-turn zones (Thirds, Edges, Off), and Android volume-key paging.
+- **Continuous** reading flows into the next chapter, and **merged chapters** read 21, 21.1 and 21.5 as one.
+- **Auto-read** with a speed slider: it scrolls in Scroll mode, turns pages in Swipe, and uses the paper turn in Flip.
+- A reader tint that follows the system theme, or a fixed paper, sepia, gray or dim one.
 - Reader choices are remembered per title.
 - Very tall webtoon pages are tiled, not shrunk.
 - If a chapter won't load, the reader offers the same chapter number on another source.
 
 **Offline**
 - Save chapters with multi-select and drag-select, then read them with no network.
+- Optionally **download ahead** while you read (Wi-Fi only if you like) and delete a chapter once it is read.
 - Android: downloads run as a foreground service with a progress notification.
 - iOS: downloads get a background task, and iOS decides when it runs.
 
@@ -106,7 +116,7 @@ shared/       Kotlin Multiplatform module: data, domain and all Compose UI
   commonMain    ~everything: sources, repository, stores, reader, screens
   androidMain   platform bits (file roots, back handler, tile decoding, media saver)
   iosMain       platform bits (same, plus background-download and quick-action bridges)
-  commonTest    unit tests (parsers, API client, aggregator, reader layout, fold geometry)
+  commonTest    unit tests (parsers, API client, aggregator, request saving, reader layout, fold geometry, import, backup)
 androidApp/   Android host: Activity, WorkManager workers, widget, manifest
 iosApp/       iOS host: SwiftUI shell, Shortcuts, Info.plist, XcodeGen spec (project.yml)
 assets/       App icon sources
@@ -131,7 +141,8 @@ Nori is at **0.1.0** and under active development.
 - iOS builds and runs on a physical iPhone 11 with a free Personal Team. It has not been visually verified in a simulator.
 - Tall-page **band decoding is untested on a device**.
 - iOS new-chapter checks cover MangaDex only. iOS home-screen widgets are not possible with a free Personal Team (no App Groups).
-- No scanlation-group blocklist yet, and no backup/export of local data.
+- iOS volume-key page turning does not work yet.
+- PDF import and the tall-page band decoder have not been verified on every device.
 - Tests do not yet cover `DownloadManager` or drag-select.
 
 See the [roadmap](docs/roadmap.md) for the full list.
@@ -140,7 +151,8 @@ See the [roadmap](docs/roadmap.md) for the full list.
 
 Nori is a reader client. It hosts no content. It does not bypass paywalls, DRM or login walls. It only reads what each source serves to anonymous visitors.
 
-- Respect each source's terms and rate limits. The built-in limiters exist for that reason.
+- Respect each source's terms and rate limits. The built-in limiters and the on-disk cache exist for that reason.
+- MangaDex groups can be hidden from a chapter's long-press menu, and shown again in **You**.
 - **Credit and support creators.** Nori shows "Powered by MangaDex", the scanlation group on every chapter, and AniList attribution.
 - MangaPill and WeebCentral serve unlicensed copies of licensed series. If you distribute a build, remove or disable them. Check MANGA Plus's terms before enabling it in a public release.
 

@@ -13,12 +13,14 @@ All in the app's private data directory, as small JSON documents written atomica
 | `progress.json` | Read chapters and resume points |
 | `title-prefs.json` | Per-title reader choices |
 | `recent.json`, `search-history.json` | Recently viewed titles and recent searches |
-| `stats.json` | Local reading stats |
-| `downloads/<mangaId>/manifest.json` + page files | Saved chapters |
+| `stats.json` | Local reading stats: time read, chapters, per-title and per-day tallies |
+| `downloads/<mangaId>/manifest.json` + page files | Saved chapters, and the pages of imported CBZ / ZIP / PDF files (a cover copy sits beside them) |
 
 The temporary reader cache lives in the OS cache directory (`reader/`) and may be cleared by the OS at any time.
 
-There is no backup or export yet, so removing the app removes this data.
+**You → Backup** exports all of the documents above except saved chapters into one file (`{"app":"nori","version":1,...}`) and restores from one. Saved chapters and imported files are not part of a backup. Removing the app removes everything else.
+
+Imported files never leave the device: their names are not sent to AniList or searched for on any site.
 
 ## What leaves the device
 
@@ -29,15 +31,15 @@ Only requests made to sources and services to fetch content:
 | `api.mangadex.org`, `uploads.mangadex.org`, MD@Home image nodes | Browsing, covers, chapters |
 | `api.mangadex.network/report` | Required image success/failure reports for MD@Home (URL and result only) |
 | `www.webtoons.com` and its image hosts | WEBTOON content |
-| `graphql.anilist.co` | Community scores, queried by title |
+| `graphql.anilist.co` | Community scores and "People also read", queried by the title of a non-adult MangaDex or WEBTOON title |
 | MangaPill / WeebCentral hosts | Only if those sources remain enabled |
 
 Each request carries a `User-Agent` of the form `Nori/<version> (app.thraize.nori)`. No account identifiers or device identifiers are attached.
 
 ## Permissions
 
-- **Android:** network, a foreground service for downloads, and notifications for download progress and new chapters.
-- **iOS:** Photos "add only" (to save a page you like), and background fetch/processing for chapter checks and downloads.
+- **Android:** network (and network state, so "Wi-Fi only" download-ahead can tell), a foreground service for downloads, and notifications for download progress and new chapters.
+- **iOS:** Photos "add only" (to save a page you like), background fetch/processing for chapter checks and downloads, and Face ID (only when the optional app lock is on).
 
 ## Mature content
 

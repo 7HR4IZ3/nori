@@ -37,7 +37,7 @@ import app.thraize.nori.core.ui.theme.NoriType
 enum class Tab(val icon: ImageVector, val label: String) {
     Home(NoriIcons.Home, "Home"),
     Updates(NoriIcons.Updates, "Updates"),
-    Explore(NoriIcons.Explore, "Explore"),
+    Explore(NoriIcons.Search, "Explore"),
     Library(NoriIcons.Library, "Library"),
     Offline(NoriIcons.Download, "Offline"),
     You(NoriIcons.You, "You"),

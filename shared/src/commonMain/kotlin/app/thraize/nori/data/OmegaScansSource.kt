@@ -1,5 +1,6 @@
 package app.thraize.nori.data
 
+import app.thraize.nori.core.config.CacheTtl
 import app.thraize.nori.core.config.NoriConfig
 import app.thraize.nori.data.pages.PageRequest
 import app.thraize.nori.data.remote.ApiException
@@ -66,6 +67,7 @@ class OmegaScansSource(
         listCache.clear()
         seriesCache.clear()
         chapterCache.clear()
+        http.forget()
     }
 
     override suspend fun popular(limit: Int): List<Manga> = list("", "total_views", limit)
@@ -85,7 +87,7 @@ class OmegaScansSource(
     override suspend fun latestPage(page: Int, limit: Int): List<Manga> = list("", "latest", limit, page = page + 1)
 
     override suspend fun genrePage(genre: String, page: Int, limit: Int): List<Manga> {
-        val tag = tagCache.getOrLoad(Unit) { parseTags(http.get("$base/tags")) }
+        val tag = tagCache.getOrLoad(Unit) { parseTags(http.get("$base/tags", CacheTtl.DICTIONARY)) }
             .firstOrNull { it.name.equals(genre.trim(), ignoreCase = true) } ?: return emptyList()
         return list("", "total_views", limit, tagId = tag.id, page = page + 1)
     }
@@ -104,7 +106,7 @@ class OmegaScansSource(
             val all = mutableListOf<Chapter>()
             var page = 1
             while (page <= MAX_PAGES) {
-                val answer = parseChapterPage(http.get("$base/chapter/query?page=$page&perPage=$CHAPTERS_PER_PAGE&series_id=${series.id}"))
+                val answer = parseChapterPage(http.get("$base/chapter/query?page=$page&perPage=$CHAPTERS_PER_PAGE&series_id=${series.id}", CacheTtl.CHAPTERS))
                 all += answer.data.mapNotNull { it.toChapter(series.slug) }
                 if (page >= answer.meta.lastPage) break
                 page++
@@ -116,7 +118,7 @@ class OmegaScansSource(
     /** Only the newest few, in one request, for the Updates tab. */
     override suspend fun recent(mangaId: String, count: Int): List<Chapter> {
         val series = series(mangaId)
-        return parseChapterPage(http.get("$base/chapter/query?page=1&perPage=${count.coerceIn(1, CHAPTERS_PER_PAGE) + 4}&series_id=${series.id}"))
+        return parseChapterPage(http.get("$base/chapter/query?page=1&perPage=${count.coerceIn(1, CHAPTERS_PER_PAGE) + 4}&series_id=${series.id}", CacheTtl.CHAPTERS))
             .data.mapNotNull { it.toChapter(series.slug) }
             .sortedByDescending { it.publishedAt.orEmpty() }
             .take(count)
@@ -134,7 +136,7 @@ class OmegaScansSource(
 
     private suspend fun series(id: String): OmSeries {
         val slug = omegaSeriesSlug(id) ?: throw ApiException.Source("Not an Omega Scans title")
-        return seriesCache.getOrLoad(slug) { parseSeries(http.get("$base/series/${slug.encodeURLPath()}")) }
+        return seriesCache.getOrLoad(slug) { parseSeries(http.get("$base/series/${slug.encodeURLPath()}", CacheTtl.DETAIL)) }
     }
 
     private suspend fun list(text: String, order: String, limit: Int, tagId: Int? = null, page: Int = 1): List<Manga> {
@@ -145,6 +147,7 @@ class OmegaScansSource(
                 http.get(
                     "$base/query?page=$page&perPage=$LIST_SIZE&orderBy=$order&order=desc&series_type=Comic" +
                         "&query_string=${text.encodeURLParameter(spaceToPlus = true)}$tags",
+                    if (text.isEmpty()) CacheTtl.LIST else CacheTtl.SEARCH,
                 ),
             )
         }

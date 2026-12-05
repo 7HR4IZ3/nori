@@ -26,6 +26,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.scrollBy
+import app.thraize.nori.core.ui.KeepScreenOn
+import app.thraize.nori.core.ui.components.NoriSlider
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -163,6 +168,8 @@ fun ReaderScreen(
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val haptics = rememberHaptics()
+    // Leaving the reader (back, or on to another chapter): saved chapters finished here go, if "delete after reading" is on.
+    DisposableEffect(viewModel) { onDispose { viewModel.onLeave() } }
 
     // Brief confirmations ("Page bookmarked", …).
     var message by remember { mutableStateOf<String?>(null) }
@@ -241,6 +248,7 @@ fun ReaderScreen(
                 onBookmark = { haptics.soft(); viewModel.toggleBookmark(it) },
                 onSavePage = viewModel::savePage,
                 onDownloadChapter = { haptics.tick(); viewModel.downloadChapter() },
+                onAutoSpeed = { v -> viewModel.updateSettings { it.copy(autoReadSpeed = v) } },
             )
         }
 
@@ -305,11 +313,15 @@ private fun ReaderBody(
     onBookmark: (Int) -> Unit,
     onSavePage: (Int) -> Unit,
     onDownloadChapter: () -> Unit,
+    onAutoSpeed: (Float) -> Unit,
 ) {
     val c = Nori.colors
     val haptics = rememberHaptics()
     val total = ui.pages.size
     val chosenLayout = remember(ui.settings) { ui.settings.toLayout() }
+    // Hands-free reading: Scroll glides at the chosen pace, Swipe and Flip turn the page every few seconds.
+    var autoReading by remember { mutableStateOf(false) }
+    val autoSpeed = ui.settings.autoReadSpeed
     // In landscape a stacked pair only gets half the already-short height. Put the two pages side by
     // side instead, so both can use the full height whenever they fit.
     val layout = if (LocalLandscape.current && chosenLayout.double) {
@@ -328,6 +340,9 @@ private fun ReaderBody(
     }
     /** "Previous / next page" from the bottom bar, delivered to whichever reading mode is active. */
     val pageCommands = remember { PageNav() }
+    val scrollPxPerSecond = with(LocalDensity.current) { (AUTO_SCROLL_MIN_DP + autoSpeed * AUTO_SCROLL_RANGE_DP).dp.toPx() }
+    val flipEveryMs = ((AUTO_FLIP_SLOWEST_S - autoSpeed * AUTO_FLIP_RANGE_S) * 1000f).toLong()
+    KeepScreenOn(autoReading) // no dimming or locking while the page turns itself
     // Android volume keys turn pages while reading, when the setting is on (the platform reports them to ReaderKeys).
     val volumeKeys = ui.settings.volumeKeys
     DisposableEffect(volumeKeys) {
@@ -418,7 +433,25 @@ private fun ReaderBody(
         onPage(page)
     }
 
-    val theme = ui.settings.readerTheme
+    LaunchedEffect(autoReading, page, layout.mode, flipEveryMs, spreads.size) {
+        if (!autoReading || layout.mode == ReaderMode.Scroll) return@LaunchedEffect
+        delay(flipEveryMs)
+        // The last view of the chapter (or of everything that has flowed on): stop instead of opening another chapter.
+        if (spreadIndexOf(spreads, page) >= spreads.lastIndex) {
+            autoReading = false
+        } else if (layout.mode == ReaderMode.Flip) {
+            pageCommands.autoSteps.tryEmit(1) // the paper turn, taken slowly
+        } else {
+            pageCommands.steps.tryEmit(1)
+        }
+    }
+
+    // "System" is Paper in the light appearance and Dim in the dark one (the app's own appearance already follows the device).
+    val dark = Nori.colors.isDark
+    val theme = when (ui.settings.readerTheme) {
+        ReaderTheme.System -> if (dark) ReaderTheme.Dim else ReaderTheme.Paper
+        else -> ui.settings.readerTheme
+    }
     val pageFilter = remember(theme) {
         if (theme == ReaderTheme.Gray) {
             ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
@@ -445,6 +478,8 @@ private fun ReaderBody(
                             reduceMotion = reduceMotion,
                             // Continuous reading has no end-of-chapter step: the next chapter is already below.
                             chainChapters = ui.settings.chainChapters && !ui.settings.continuous,
+                            autoScrollPxPerSec = if (autoReading) scrollPxPerSecond else 0f,
+                            onAutoStop = { autoReading = false },
                         )
                         ReaderMode.Swipe -> SwipeReader(spreads, start, layout, pc, onSpread, onToggleHud, pageCommands, reduceMotion)
                         ReaderMode.Flip -> FlipReader(
@@ -462,7 +497,7 @@ private fun ReaderBody(
         val tint = when (theme) {
             ReaderTheme.Sepia -> Color(0xFFE9D3A6).copy(alpha = 0.26f)
             ReaderTheme.Dim -> Color.Black.copy(alpha = 0.34f)
-            ReaderTheme.Paper, ReaderTheme.Gray -> null
+            ReaderTheme.Paper, ReaderTheme.Gray, ReaderTheme.System -> null
         }
         tint?.let {
             Box(Modifier.fillMaxSize().background(it))
@@ -596,7 +631,21 @@ private fun ReaderBody(
                 onPages = { onHudInteract(); haptics.tick(); showPages = true },
                 onBookmarks = { onHudInteract(); haptics.tick(); showBookmarks = true },
                 onOptions = { onHudInteract(); onOptions() },
+                autoReading = autoReading,
+                onAuto = { onHudInteract(); haptics.tick(); autoReading = !autoReading },
             )
+        }
+        // While it runs: how fast, right where the thumb is.
+        AnimatedVisibility(hudVisible && autoReading, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+            HudPill(Modifier.navigationBarsPadding().padding(bottom = 76.dp)) {
+                Icon(NoriIcons.Hourglass, "Slower", tint = c.inkSoft, modifier = Modifier.padding(start = 14.dp).size(18.dp))
+                NoriSlider(
+                    value = autoSpeed,
+                    onChange = { onHudInteract(); onAutoSpeed(it.coerceIn(0f, 1f)) },
+                    modifier = Modifier.width(180.dp).padding(horizontal = 10.dp, vertical = 12.dp),
+                )
+                Icon(NoriIcons.ChevronsRight, "Faster", tint = c.inkSoft, modifier = Modifier.padding(end = 14.dp).size(18.dp))
+            }
         }
         AnimatedVisibility(
             hudVisible,
@@ -664,6 +713,9 @@ private fun ScrollReader(
     onPullEnd: () -> Unit = {},
     reduceMotion: Boolean = false,
     chainChapters: Boolean = false,
+    /** Gliding speed for hands-free reading (0 = off). */
+    autoScrollPxPerSec: Float = 0f,
+    onAutoStop: () -> Unit = {},
 ) {
     val total = pc.ui.pages.size
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startSpread)
@@ -693,6 +745,25 @@ private fun ScrollReader(
                     if (!done) onPull(0f)
                 }
             }
+    }
+    // Hands-free: glide a little every frame. It stops by itself at the very end, and as soon as a finger drags the page.
+    val onAutoStopNow by rememberUpdatedState(onAutoStop)
+    LaunchedEffect(listState, autoScrollPxPerSec) {
+        if (autoScrollPxPerSec <= 0f) return@LaunchedEffect
+        launch {
+            listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) onAutoStopNow() }
+        }
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val seconds = (now - last) / 1_000_000_000f
+            last = now
+            val moved = listState.scrollBy(autoScrollPxPerSec * seconds)
+            if (moved == 0f && !listState.canScrollForward) {
+                onAutoStopNow()
+                break
+            }
+        }
     }
     LaunchedEffect(listState) {
         pageCommands.jumps.collect { page -> listState.scrollToItem(spreadIndexOf(spreadsNow, page)) }
@@ -889,8 +960,11 @@ private fun FlipReader(
         }
     }
 
-    /** Tap to turn: the bottom corner lifts, arcs over, and lands, like flicking a page by hand. */
-    fun turn(forward: Boolean) {
+    /**
+     * Tap to turn: the bottom corner lifts, arcs over, and lands, like flicking a page by hand. [durationMs] is how long the
+     * page takes to go over: a tap is brisk, hands-free reading turns it slowly enough to watch.
+     */
+    fun turn(forward: Boolean, durationMs: Int = 560) {
         val lower = if (forward) current else current - 1
         if (lower < 0 || lower >= last) return
         settleJob?.cancel()
@@ -907,7 +981,7 @@ private fun FlipReader(
         val b = if (forward) turnedAt(lower, bottom) else flatAt(lower, bottom)
         corner = a
         settleJob = scope.launch {
-            animate(0f, 1f, animationSpec = tween(560, easing = FastOutSlowInEasing)) { e, _ ->
+            animate(0f, 1f, animationSpec = tween(durationMs, easing = FastOutSlowInEasing)) { e, _ ->
                 val p = lerp(a, b, e)
                 corner = Offset(p.x, bottom - sin(PI.toFloat() * e) * rect.height * 0.18f)
             }
@@ -916,6 +990,8 @@ private fun FlipReader(
     }
 
     LaunchedEffect(pageCommands) { pageCommands.steps.collect { d -> turn(forward = d > 0) } }
+    // Hands-free reading turns the same paper page, just slower.
+    LaunchedEffect(pageCommands) { pageCommands.autoSteps.collect { d -> turn(forward = d > 0, durationMs = AUTO_TURN_MS) } }
     LaunchedEffect(pageCommands) {
         pageCommands.jumps.collect { page ->
             settleJob?.cancel()
@@ -1081,6 +1157,8 @@ private const val CORNER_ZONE = 0.3f
 private class PageNav {
     /** +1 / -1: the next / previous page. */
     val steps = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    /** Hands-free page turns: only Flip listens, and turns the paper page slowly. */
+    val autoSteps = MutableSharedFlow<Int>(extraBufferCapacity = 2)
     /** Jump straight to this page index. */
     val jumps = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 }
@@ -1090,6 +1168,15 @@ private const val FLICK = 1100f
 /** How far past the last page you drag to open the next chapter. */
 private val PULL_DISTANCE = 150.dp
 private const val HUD_AUTO_HIDE_MS = 3500L
+
+/** Hands-free pace: the strip glides between 30 and 360 dp a second; pages stay on screen between 14 and 2 seconds. */
+private const val AUTO_SCROLL_MIN_DP = 30f
+private const val AUTO_SCROLL_RANGE_DP = 330f
+private const val AUTO_FLIP_SLOWEST_S = 14f
+private const val AUTO_FLIP_RANGE_S = 12f
+
+/** How long a hands-free paper turn takes to go over. */
+private const val AUTO_TURN_MS = 950
 /** How long the pull ring takes to fill by itself at the end of a chapter when "Continue reading" is on. */
 private const val CHAIN_DWELL_MS = 1600L
 
@@ -1148,6 +1235,8 @@ private fun BottomHud(
     onPages: () -> Unit,
     onBookmarks: () -> Unit,
     onOptions: () -> Unit,
+    autoReading: Boolean,
+    onAuto: () -> Unit,
 ) {
     val c = Nori.colors
     HudPill(Modifier.navigationBarsPadding().padding(bottom = 14.dp)) {
@@ -1174,6 +1263,14 @@ private fun BottomHud(
             )
         }
         Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(c.hairline))
+        // Hands-free reading: the page turns itself.
+        HudButton(
+            if (autoReading) NoriIcons.Pause else NoriIcons.Play,
+            if (autoReading) "Stop auto-read" else "Auto-read",
+            enabled = true,
+            tint = if (autoReading) c.accent else null,
+            onClick = onAuto,
+        )
         // Reading options: the icon shows the current mode.
         Box(
             Modifier

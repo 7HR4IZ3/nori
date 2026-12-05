@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -181,6 +182,17 @@ fun ReaderOptionsPanel(
         }
         add {
             SettingRow(
+                "Auto-read speed", hint = "Pace of the play button in the reader", icon = NoriIcons.Play, tint = tints[0], compact = compact,
+            ) {
+                NoriSlider(
+                    value = data.autoReadSpeed,
+                    onChange = { v -> onChange { it.copy(autoReadSpeed = v.coerceIn(0f, 1f)) } },
+                    modifier = Modifier.width(if (compact) 120.dp else 150.dp),
+                )
+            }
+        }
+        add {
+            SettingRow(
                 "Continuous", hint = "Next chapter flows on without a break", icon = NoriIcons.ChevronsDown, tint = tints[4 % tints.size], compact = compact,
             ) { NoriSwitch(data.continuous, { on -> onChange { it.copy(continuous = on) } }) }
         }
@@ -213,6 +225,7 @@ private fun ThemeSwatch(theme: ReaderTheme, selected: Boolean, compact: Boolean,
         ReaderTheme.Sepia -> Color(0xFFE9D3A6)
         ReaderTheme.Gray -> Color(0xFFB9B9BE)
         ReaderTheme.Dim -> Color(0xFF26262C)
+        ReaderTheme.System -> c.paper
     }
     val name = theme.name
     Box(
@@ -227,11 +240,15 @@ private fun ThemeSwatch(theme: ReaderTheme, selected: Boolean, compact: Boolean,
             .clickable(role = Role.RadioButton, onClickLabel = name, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
+        // System: the right half is the night colour, so the swatch reads as "both, depending on the time".
+        if (theme == ReaderTheme.System) {
+            Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f).background(Color(0xFF26262C)))
+        }
         if (selected) {
             Icon(
                 NoriIcons.Check,
                 name,
-                tint = if (theme == ReaderTheme.Dim) Color.White else c.ink,
+                tint = if (theme == ReaderTheme.Dim || theme == ReaderTheme.System) Color.White else c.ink,
                 modifier = Modifier.size(13.dp),
             )
         }

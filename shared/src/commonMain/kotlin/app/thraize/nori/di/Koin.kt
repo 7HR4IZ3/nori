@@ -40,7 +40,12 @@ import app.thraize.nori.data.MangaPlusSource
 import app.thraize.nori.data.MangaPillSource
 import app.thraize.nori.data.WeebCentralSource
 import app.thraize.nori.data.NHentaiSource
+import app.thraize.nori.data.AppLock
+import app.thraize.nori.data.BackupManager
+import app.thraize.nori.data.LocalImporter
+import app.thraize.nori.data.LocalSource
 import app.thraize.nori.data.NoirMode
+import app.thraize.nori.data.Recommender
 import app.thraize.nori.data.OmegaScansSource
 import app.thraize.nori.data.WebtoonSource
 import app.thraize.nori.data.remote.HtmlFetcher
@@ -66,10 +71,20 @@ import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
+import org.koin.core.scope.Scope
+import okio.FileSystem
+import app.thraize.nori.data.remote.ResponseCache
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatform
 
 val ImageClientQualifier = named("images")
+
+/**
+ * One folder of kept answers per source, in the OS-clearable cache directory (so the OS can reclaim it, and a refresh of
+ * one source never touches another's). Trimmed once when first used so it cannot grow without bound.
+ */
+private fun Scope.responseCache(name: String): ResponseCache =
+    ResponseCache(get<FileSystem>(), get<AppDirs>().cache / "http" / name).also { it.trim() }
 
 /**
  * Platform modules must provide an [okio.FileSystem] and [AppDirs].
@@ -107,7 +122,7 @@ val appModule = module {
     }
 
     single { RateLimiter(NoriConfig.MIN_REQUEST_INTERVAL_MS) }
-    single { MangaDexApi(createApiClient(), get()) }
+    single { MangaDexApi(createApiClient(), get(), cache = responseCache("mangadex")) }
     single<HttpClient>(ImageClientQualifier) { createImageClient() }
     single { PageFetcher(get(ImageClientQualifier), get(), get()) }
     single { ReaderCache(get(), get()) }
@@ -115,19 +130,22 @@ val appModule = module {
     single { AniListApi(createAniListClient(), RateLimiter(NoriConfig.ANILIST_INTERVAL_MS)) }
     single { MangaPlusSource(get(), get()) }
     single { CommunityScores(get()) }
+    single { Recommender(get()) }
     // Every non-MangaDex source. Adding one here is all the aggregator needs.
-    single { WebtoonApi(createWebtoonClient(), RateLimiter(NoriConfig.WEBTOON_INTERVAL_MS)) }
+    single { WebtoonApi(createWebtoonClient(), RateLimiter(NoriConfig.WEBTOON_INTERVAL_MS), responseCache("webtoon")) }
     single { WebtoonSource(get(), get()) }
-    single(named("mangapill")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.MANGAPILL_INTERVAL_MS)) }
-    single(named("weebcentral")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.WEEBCENTRAL_INTERVAL_MS)) }
+    single(named("mangapill")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.MANGAPILL_INTERVAL_MS), responseCache("mangapill")) }
+    single(named("weebcentral")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.WEEBCENTRAL_INTERVAL_MS), responseCache("weebcentral")) }
     single { MangaPillSource(get(named("mangapill"))) }
     single { WeebCentralSource(get(named("weebcentral"))) }
     // Noir-only sources: they are in this list always, and the repository only shows them while Noir mode is on.
-    single(named("nhentai")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.NHENTAI_INTERVAL_MS)) }
-    single(named("omegascans")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.OMEGASCANS_INTERVAL_MS)) }
+    single(named("nhentai")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.NHENTAI_INTERVAL_MS), responseCache("nhentai")) }
+    single(named("omegascans")) { HtmlFetcher(createHtmlClient(), RateLimiter(NoriConfig.OMEGASCANS_INTERVAL_MS), responseCache("omegascans")) }
     single { NHentaiSource(get(named("nhentai"))) }
     single { OmegaScansSource(get(named("omegascans"))) }
-    single { NoirMode(get(), get()) }
+    single { NoirMode(get(), get(), get()) }
+    single { AppLock(get(), get()) }
+    single { BackupManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single<List<ExtraSource>> {
         listOfNotNull(
             if (NoriConfig.MANGAPLUS_ENABLED) get<MangaPlusSource>() else null,
@@ -140,8 +158,11 @@ val appModule = module {
     }
     single { SourceHealth() }
     single { UnreadTracker(get()) }
-    single { MangaRepository(get(), get(), get<List<ExtraSource>>(), get(), get()) }
+    // Imported files: read through the saved-chapters store, which needs the repository, so the store is looked up on first use.
+    single { LocalSource(lazy { get<DownloadManager>() }) }
+    single { MangaRepository(get(), get(), get<List<ExtraSource>>(), get(), get(), local = get<LocalSource>()) }
     single { DownloadManager(get(), get(), get(), get(), get(), get()) }
+    single { LocalImporter(get(), get(), get<DownloadManager>(), get(), get(), get()) }
 
     viewModelOf(::HomeViewModel)
     viewModelOf(::UpdatesViewModel)
@@ -149,9 +170,9 @@ val appModule = module {
     viewModelOf(::GenreBrowserViewModel)
     viewModel { params -> BrowseViewModel(params[0], get()) }
     viewModelOf(::DownloadsViewModel)
-    viewModel { params -> DetailViewModel(params.get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { params -> DetailViewModel(params.get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { params ->
-        ReaderViewModel(params[0], params[1], params[2], get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
+        ReaderViewModel(params[0], params[1], params[2], get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get())
     }
 }
 

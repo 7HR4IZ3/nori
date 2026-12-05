@@ -54,14 +54,14 @@ class ChapterSession(
 
     private suspend fun refresh(stale: Resolved) = lock.withLock {
         // Another page may already have refreshed it; only replace the one that failed.
-        if (source === stale) source = resolve()
+        if (source === stale) source = resolve(fresh = true)
     }
 
-    private suspend fun resolve(): Resolved =
-        if (sourceOf(chapterId) == SourceKind.MangaDex) resolveMangaDex() else resolveOther()
+    private suspend fun resolve(fresh: Boolean = false): Resolved =
+        if (sourceOf(chapterId) == SourceKind.MangaDex) resolveMangaDex(fresh) else resolveOther()
 
-    private suspend fun resolveMangaDex(): Resolved {
-        val src = repository.atHome(chapterId)
+    private suspend fun resolveMangaDex(fresh: Boolean): Resolved {
+        val src = repository.atHome(chapterId, fresh)
         val saver = quality == ImageQuality.DataSaver && src.chapter.dataSaver.isNotEmpty()
         val folder = if (saver) "data-saver" else "data"
         val names = if (saver) src.chapter.dataSaver else src.chapter.data

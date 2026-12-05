@@ -12,6 +12,16 @@ sealed interface BrowseSpec {
         override val title: String get() = name
     }
 
+    /** A text search across every source (what tapping a "People also read" suggestion does). */
+    data class Search(val query: String) : BrowseSpec {
+        override val title: String get() = query
+    }
+
+    /** Everything one MangaDex author wrote or drew. */
+    data class Author(val name: String, val id: String) : BrowseSpec {
+        override val title: String get() = "By $name"
+    }
+
     /** Everything one source has: popular or newest first. */
     data class Source(val kind: SourceKind) : BrowseSpec {
         override val title: String get() = kind.title

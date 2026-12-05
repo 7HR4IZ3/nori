@@ -5,6 +5,21 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import app.thraize.nori.core.ui.DockController
+import app.thraize.nori.core.ui.LocalTitleMenu
+import app.thraize.nori.core.ui.TitleMenuController
+import app.thraize.nori.data.AppLock
+import app.thraize.nori.feature.files.ImportStatus
+import app.thraize.nori.core.util.AppLifecycle
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import app.thraize.nori.core.ui.components.PillButton
+import app.thraize.nori.core.ui.icons.NoriIcons
+import app.thraize.nori.core.ui.theme.NoriType
 import app.thraize.nori.core.ui.LocalDockController
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -49,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.nav.BrowseSpec
 import app.thraize.nori.core.nav.Navigator
+import app.thraize.nori.core.storage.AppDirs
 import app.thraize.nori.core.nav.Route
 import app.thraize.nori.core.nav.StackHost
 import app.thraize.nori.core.ui.PlatformBackHandler
@@ -81,23 +97,55 @@ import app.thraize.nori.feature.library.LibraryScreen
 import app.thraize.nori.feature.reader.ReaderScreen
 import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.feature.home.Rail
+import app.thraize.nori.feature.stats.StatsScreen
+import app.thraize.nori.feature.title.TitleMenuLayer
 import app.thraize.nori.feature.updates.UpdatesScreen
 import app.thraize.nori.feature.you.YouScreen
 import app.thraize.nori.core.image.regionDecoderFactory
+import app.thraize.nori.core.image.LocalCoverMapper
 import coil3.ImageLoader
+import coil3.disk.DiskCache
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import io.ktor.client.HttpClient
 import org.koin.compose.koinInject
 
+/** Over everything while the Noir lock is closed: nothing behind it can be seen or touched until Face ID (or the passcode) passes. */
+@Composable
+private fun LockOverlay(lock: AppLock) {
+    val locked by lock.locked.collectAsState()
+    if (!locked) return
+    val c = Nori.colors
+    // Ask straight away; the button is for after a cancel.
+    LaunchedEffect(Unit) { lock.unlock() }
+    Box(
+        Modifier.fillMaxSize().background(c.canvas).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Icon(NoriIcons.Moon, null, tint = c.accent, modifier = Modifier.size(40.dp))
+            Text("noir.", style = NoriType.wordmark, color = c.ink)
+            PillButton(onClick = { lock.unlock() }, text = "Unlock", icon = NoriIcons.Play)
+        }
+    }
+}
+
+/** Room for cover art and thumbnails on disk; the least recently used go first. */
+private const val IMAGE_CACHE_BYTES = 256L * 1024 * 1024
+
 @Composable
 fun App() {
     // Cover art goes through our own bare Ktor client: proper User-Agent, never any auth headers.
     val imageClient: HttpClient = koinInject(ImageClientQualifier)
+    val dirs: AppDirs = koinInject()
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
+            // Covers and thumbnails are kept on disk (in the OS-clearable cache folder), so scrolling back or relaunching
+            // does not download them again from the sites' image servers.
+            .diskCache { DiskCache.Builder().directory(dirs.cache / "images").maxSizeBytes(IMAGE_CACHE_BYTES).build() }
             .components {
+                add(LocalCoverMapper(dirs.downloads))
                 add(KtorNetworkFetcherFactory(imageClient))
                 // Very tall pages decode in bands (see core/image/TileDecoding.kt); ordinary requests never reach it.
                 regionDecoderFactory()?.let { add(it) }
@@ -111,6 +159,11 @@ fun App() {
     // The launcher icon lives outside the app's own data: make it match the Noir setting at launch.
     val noirMode: NoirMode = koinInject()
     LaunchedEffect(Unit) { noirMode.syncIcon() }
+    // Coming back after a moment away locks the app again when the Noir lock is on.
+    val appLock: AppLock = koinInject()
+    LaunchedEffect(Unit) {
+        AppLifecycle.inForeground.collect { foreground -> if (foreground) appLock.onForeground() else appLock.onBackground() }
+    }
     val dark = when (data.theme) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
@@ -126,6 +179,7 @@ fun App() {
             ) {
                 NoriRoot()
             }
+            LockOverlay(appLock)
         }
     }
 }
@@ -144,6 +198,7 @@ private fun NoriRoot() {
     val progress: ProgressStore = koinInject()
     var surpriseTick by remember { mutableIntStateOf(0) }
     val dockController = remember { DockController() }
+    val titleMenu = remember { TitleMenuController() }
 
     // Something is downloading right now: show a dot on the Offline tab.
     val downloading = saved.values.any { m -> m.chapters.any { it.state == DownloadState.Downloading || it.state == DownloadState.Queued } }
@@ -190,6 +245,8 @@ private fun NoriRoot() {
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onContinue = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
                     onOpenRail = { rail -> nav.push(railRoute(rail)) },
+                    onOpenBrowse = { nav.push(Route.Browse(it)) },
+                    onOpenUpdates = { focusSearch = false; tabIndex = Tab.Updates.ordinal },
                 )
                 Tab.Updates -> UpdatesScreen(
                     onOpenChapter = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
@@ -210,7 +267,7 @@ private fun NoriRoot() {
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onOpenQueue = { nav.push(Route.DownloadQueue) },
                 )
-                Tab.You -> YouScreen()
+                Tab.You -> YouScreen(onOpenStats = { nav.push(Route.Stats) })
             }
         }
         }
@@ -218,7 +275,7 @@ private fun NoriRoot() {
 
     // Stories and chapters stack over the tabs, iOS style: they slide in from the right, and a swipe
     // from the left edge takes you back. (The reader keeps its edges for turning pages.)
-    CompositionLocalProvider(LocalDockController provides dockController) {
+    CompositionLocalProvider(LocalDockController provides dockController, LocalTitleMenu provides titleMenu) {
     Box(Modifier.fillMaxSize()) {
     StackHost(
         nav = nav,
@@ -278,6 +335,7 @@ private fun NoriRoot() {
                 onOpenTag = { nav.push(Route.Browse(BrowseSpec.Tag(it.name, it.id))) },
                 onOpenSource = { nav.push(Route.Browse(BrowseSpec.Source(it))) },
                 onOpenSimilar = { nav.push(Route.Browse(it)) },
+                onReadElsewhere = { otherManga, otherChapter -> nav.push(Route.Reader(otherManga, otherChapter)) },
             )
             is Route.Reader -> ReaderScreen(
                 mangaId = route.mangaId,
@@ -302,9 +360,21 @@ private fun NoriRoot() {
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                 )
             }
+            is Route.Stats -> PushedScreen { StatsScreen(onBack = { nav.pop() }) }
             is Route.DownloadQueue -> PushedScreen { DownloadQueueScreen(onBack = { nav.pop() }) }
         }
     }
+
+    // An import started from anywhere reports here, so it survives leaving the screen that began it.
+    ImportStatus(onOpen = { nav.stack.clear(); nav.push(Route.Detail(it)) })
+
+    // Holding any title opens its menu, over everything (the dock included).
+    TitleMenuLayer(
+        controller = titleMenu,
+        onOpen = { nav.push(Route.Detail(it.id)) },
+        onRead = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
+        onBrowse = { nav.push(Route.Browse(it)) },
+    )
 
     // A story's page keeps the dock, so you can jump to any tab from it. Tapping a tab leaves the story.
     if (!wide && nav.top is Route.Detail) {

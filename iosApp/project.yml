@@ -33,6 +33,7 @@ targets:
         CFBundleDisplayName: Nori
         UILaunchScreen: {}
         NSPhotoLibraryAddUsageDescription: Save manga pages you like to your Photos.
+        NSFaceIDUsageDescription: Unlock Nori with Face ID.
         # Background chapter checks: iOS wakes the app occasionally to look for new chapters.
         UIBackgroundModes:
           - fetch

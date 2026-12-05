@@ -1,5 +1,6 @@
 package app.thraize.nori.data
 
+import app.thraize.nori.core.config.CacheTtl
 import app.thraize.nori.core.config.NoriConfig
 import app.thraize.nori.data.pages.PageRequest
 import app.thraize.nori.data.remote.ApiException
@@ -63,29 +64,30 @@ class MangaPillSource(
         listCache.clear()
         detailCache.clear()
         chapterCache.clear()
+        html.forget()
     }
 
     override suspend fun popular(limit: Int): List<Manga> =
-        listCache.getOrLoad("home") { parseCards(html.get("$base/")) }.take(limit).map { it.toDomain() }
+        listCache.getOrLoad("home") { parseCards(html.get("$base/", CacheTtl.LIST)) }.take(limit).map { it.toDomain() }
 
     /** MangaPill's pages carry no dated updates feed, so it adds nothing to "recently updated". */
     override suspend fun latest(limit: Int): List<Manga> = emptyList()
 
     override suspend fun byGenre(genre: String, limit: Int): List<Manga> =
-        listCache.getOrLoad("g:${genre.lowercase()}") { parseCards(html.get("$base/search?genre=${genre.encodeURLParameter()}")) }
+        listCache.getOrLoad("g:${genre.lowercase()}") { parseCards(html.get("$base/search?genre=${genre.encodeURLParameter()}", CacheTtl.LIST)) }
             .take(limit).map { it.toDomain() }
 
     override suspend fun search(query: String, limit: Int): List<Manga> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        return listCache.getOrLoad("q:${q.lowercase()}") { parseCards(html.get("$base/search?q=${q.encodeURLParameter()}")) }
+        return listCache.getOrLoad("q:${q.lowercase()}") { parseCards(html.get("$base/search?q=${q.encodeURLParameter()}", CacheTtl.SEARCH)) }
             .take(limit).map { it.toDomain() }
     }
 
     override suspend fun manga(id: String): Manga {
         val no = mangaPillTitleId(id) ?: throw ApiException.Source("Not a MangaPill title")
         return detailCache.getOrLoad(no) {
-            val page = parseTitlePage(html.get("$base/manga/$no/x")) ?: throw ApiException.Source("MangaPill has no such title")
+            val page = parseTitlePage(html.get("$base/manga/$no/x", CacheTtl.CHAPTERS)) ?: throw ApiException.Source("MangaPill has no such title")
             Manga(
                 id = mangaPillMangaId(no),
                 title = page.name,
@@ -110,7 +112,7 @@ class MangaPillSource(
     override suspend fun chapters(mangaId: String): List<Chapter> {
         val no = mangaPillTitleId(mangaId) ?: throw ApiException.Source("Not a MangaPill title")
         return chapterCache.getOrLoad(no) {
-            val links = parseChapters(html.get("$base/manga/$no/x"))
+            val links = parseChapters(html.get("$base/manga/$no/x", CacheTtl.CHAPTERS))
             normalizeChapters(
                 links.map { link ->
                     Chapter(
@@ -136,7 +138,7 @@ class MangaPillSource(
     override suspend fun similar(manga: Manga, limit: Int): List<Manga> {
         val genre = manga.tags.firstOrNull()?.name ?: return emptyList()
         val own = mangaPillTitleId(manga.id)
-        return listCache.getOrLoad("g:${genre.lowercase()}") { parseCards(html.get("$base/search?genre=${genre.encodeURLParameter()}")) }
+        return listCache.getOrLoad("g:${genre.lowercase()}") { parseCards(html.get("$base/search?genre=${genre.encodeURLParameter()}", CacheTtl.LIST)) }
             .filter { it.id != own }.take(limit).map { it.toDomain() }
     }
 

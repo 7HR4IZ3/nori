@@ -26,6 +26,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -80,7 +81,7 @@ class AggregatorTest {
         }
         val client = HttpClient(engine) { install(ContentNegotiation) { json(NoriJson) }; expectSuccess = false }
         val scores = CommunityScores(AniListApi(HttpClient(MockEngine { respond("{}", HttpStatusCode.OK, json) }), RateLimiter(0)))
-        return MangaRepository(MangaDexApi(client, RateLimiter(0)), settingsForTest(), sources.toList(), scores, health, random)
+        return MangaRepository(MangaDexApi(client, RateLimiter(0)), settingsForTest(), sources.toList(), scores, health, random, workContext = EmptyCoroutineContext)
     }
 
     @Test
@@ -322,7 +323,7 @@ class AggregatorTest {
         val scores = CommunityScores(AniListApi(HttpClient(MockEngine { respond("{}", HttpStatusCode.OK, json) }), RateLimiter(0)))
         val engine = MockEngine { respond("""{"data":[],"total":0}""", HttpStatusCode.OK, json) }
         val client = HttpClient(engine) { install(ContentNegotiation) { json(NoriJson) }; expectSuccess = false }
-        val repository = MangaRepository(MangaDexApi(client, RateLimiter(0)), settingsForTest(), listOf(failing), scores, localHealth)
+        val repository = MangaRepository(MangaDexApi(client, RateLimiter(0)), settingsForTest(), listOf(failing), scores, localHealth, workContext = EmptyCoroutineContext)
 
         repository.searchExtras("y")           // fails: now resting
         repository.searchExtras("y")           // skipped, not asked

@@ -20,7 +20,8 @@ import kotlin.math.abs
  * Drag-to-select for a chapter list.
  *
  * A drag-select starts in two ways:
- * - **Long-press** any row, then drag (works from the normal list).
+ * - **Long-press** any row, then drag (works from the normal list). With [onLongPress] set, a hold opens that instead
+ *   (the chapter menu, which has "Select"), and drag-select then starts from the checkbox column or a hold while selecting.
  * - While selecting, **drag vertically starting in the checkbox column** at the right edge.
  * Rows between where the drag began and where the finger is now are selected (on top of whatever was
  * selected before). Near the top or bottom edge the list scrolls on its own, faster the closer you get.
@@ -42,6 +43,8 @@ fun Modifier.dragSelect(
     rowIndexForKey: (Any) -> Int,
     onBegin: (Int) -> Unit,
     onRange: (anchor: Int, current: Int) -> Unit,
+    /** Holding a row while not selecting: the row's index. When set, the hold opens that instead of starting a drag-select. */
+    onLongPress: ((Int) -> Unit)? = null,
 ): Modifier = pointerInput(selecting) {
     val slop = viewConfiguration.touchSlop
     val zonePx = zoneWidth.toPx()
@@ -75,6 +78,17 @@ fun Modifier.dragSelect(
             if (abandoned != null) return@awaitEachGesture
             anchor = rowAt(down.position.y)
             if (anchor < 0) return@awaitEachGesture
+            if (!selecting && onLongPress != null) {
+                onLongPress(anchor)
+                // Swallow the rest of this touch so letting go doesn't also tap the row.
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    if (!change.pressed) break
+                }
+                return@awaitEachGesture
+            }
             dragging = true
             onBegin(anchor)
             onRange(anchor, anchor)

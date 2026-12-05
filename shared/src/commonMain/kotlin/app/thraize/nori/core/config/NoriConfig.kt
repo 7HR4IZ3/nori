@@ -1,5 +1,30 @@
 package app.thraize.nori.core.config
 
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * How long a stored answer from a source is reused before the site is asked again (see `ResponseCache`). A stale one is
+ * re-checked with the server's ETag where it has one, so these are "how often to even ask", not "how old is too old".
+ * Pull to refresh ignores them all. Chapter page lists (the images of a chapter) are never stored.
+ */
+object CacheTtl {
+    /** Popular / newest / genre lists. */
+    val LIST = 15.minutes
+
+    /** Search results. */
+    val SEARCH = 10.minutes
+
+    /** A title's description, tags and cover: rarely changes. */
+    val DETAIL = 2.hours
+
+    /** A title's chapter list: where new chapters show up, so it is asked about more often. */
+    val CHAPTERS = 20.minutes
+
+    /** Genre dictionaries, CDN settings. */
+    val DICTIONARY = 24.hours
+}
+
 object NoriConfig {
     /** MangaDex requires a real, non-spoofed User-Agent on every request. */
     const val USER_AGENT = "Nori/0.1.0 (app.thraize.nori)"

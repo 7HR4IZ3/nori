@@ -4,29 +4,47 @@ Current version: **0.1.0**.
 
 ## Done
 
-- Home, Explore, Library (shelves and lists), Updates, Offline, You
-- Detail: stats, tags, chapters with group credit, resume, source switching, offline fallback
+**Reading**
+- Home, Explore, Library (shelves, lists, sort), Updates, Offline, You
+- Detail: stats, tags and source labels you can tap to browse more, chapters with group credit, resume, source switching, offline fallback, "People also read" from AniList
 - Reader: Scroll, Swipe, Flip with paper physics; spreads; zoom; per-title options; tall-page tiling
-- Offline saves with multi-select and drag-select; resume after restart
-- Multi-source aggregation (MangaDex, WEBTOON, optional MANGA Plus) with isolation and health tracking
-- AniList scores for non-MangaDex titles
+- **Continuous** reading (the next chapter flows straight on) and **merged chapters** (21, 21.1 and 21.5 read as one, with a small note of the parts)
+- **Auto-read** with a speed slider: a steady scroll in Scroll mode, timed page turns in Swipe, and the paper turn in Flip
+- Reader tint that follows the system theme (paper by day, dim by night)
+- Long-press menus on chapters (with a first-page preview) and on titles
+- Browse pages for every Home rail, tag and source, with load-more, a source filter and pull to refresh
+- Home sections: trending hero, new chapters, source and genre chips, and an "Expected today" row from each title's release rhythm
+- Paste a link to a title in search to open it
+
+**Offline and files**
+- Saves with multi-select and drag-select; resume after restart
+- Download ahead as you read (Wi-Fi only if you like) and delete a chapter after it is read
+- **Import CBZ, ZIP and PDF**: volumes imported one by one gather under one title; they read and list like saved chapters
+- Backup and restore of library, progress, bookmarks, lists and settings to one file
+
+**Sources and requests**
+- MangaDex, WEBTOON, optional MANGA Plus, with isolation and health tracking; AniList scores for the others
+- Per-source disk cache, shared in-flight requests and load-saving rules (see [Sources](sources.md#keeping-requests-down))
+- MangaDex **scanlation-group blocklist**: hide a group from a chapter's menu, bring it back in You
+- An opt-in mode with extra adult-only sources and its own privacy options (app-switcher cover, Face ID or passcode lock, incognito), kept out of the library, history and stats of the normal app
+
+**Platform**
 - Android background downloads, bundled new-chapter alerts and a home-screen widget
 - iOS background downloads, Siri/Shortcuts actions and quick actions
-- Light and dark themes, app icon
+- Light and dark themes, app icon, reading stats with a yearly recap
 
 ## Not yet
 
 | Item | Notes |
 |---|---|
-| MangaDex group blocklist | Required by MangaDex's rules before a public release |
-| Backup and export of local data | Library, progress and settings |
 | Store assets and a release pipeline | Screenshots, listing text, signing |
 | iOS new-chapter checks for non-MangaDex sources | Currently MangaDex only |
 | iOS home-screen widget | Needs App Groups, so a paid developer account |
-| Genre and tag filters in Explore | Partly present; genre rows exist on Home |
+| iOS volume-key page turning | Code and diagnostics are in; the key events did not reach the reader on the test iPhone |
+| Web build | Compose for Web is possible; sources need a proxy because they do not allow browser requests |
 | MANGA Plus genre browse, page counts | Only relevant if the source is re-enabled |
 | Tests for `DownloadManager` and drag-select | |
-| Device verification | Tall-page band decoding; iOS on simulator |
+| Device verification | Tall-page band decoding, PDF import on iOS (PDFKit) and Android (PdfRenderer) |
 | Decision on MangaPill / WeebCentral | Legal risk, see [Sources](sources.md#mangapill-and-weebcentral) |
 | Licence | None chosen yet |
 

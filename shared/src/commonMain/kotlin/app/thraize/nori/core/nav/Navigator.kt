@@ -10,6 +10,9 @@ sealed interface Route {
     data object GenreBrowser : Route
     /** A list that loads more as you scroll: a tag across sources, one source, or a row opened as a page. */
     data class Browse(val spec: BrowseSpec) : Route
+    /** Reading stats, streaks and the year in review. */
+    data object Stats : Route
+
     data object DownloadQueue : Route
 }
 

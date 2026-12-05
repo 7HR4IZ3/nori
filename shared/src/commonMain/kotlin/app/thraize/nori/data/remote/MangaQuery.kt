@@ -30,11 +30,14 @@ data class MangaQuery(
     val translatedLanguages: List<String> = emptyList(),
     val originalLanguages: List<String> = emptyList(),
     val hasAvailableChapters: Boolean = true,
+    /** MangaDex author id: only titles this person wrote or drew. */
+    val authorOrArtist: String? = null,
 ) {
     fun applyTo(builder: HttpRequestBuilder) = with(builder) {
         parameter("limit", limit)
         if (offset > 0) parameter("offset", offset)
         title?.takeIf { it.isNotBlank() }?.let { parameter("title", it) }
+        authorOrArtist?.let { parameter("authorOrArtist", it) }
         order?.let { parameter("order[${it.apiKey}]", if (descending) "desc" else "asc") }
         // Reference expansion: one request instead of N follow-ups for covers / authors.
         parameter("includes[]", "cover_art")

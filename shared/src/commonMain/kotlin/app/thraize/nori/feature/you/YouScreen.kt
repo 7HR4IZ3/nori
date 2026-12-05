@@ -1,6 +1,7 @@
 package app.thraize.nori.feature.you
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +47,9 @@ import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.NoriType
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.data.ImageQuality
+import app.thraize.nori.data.BackupManager
+import app.thraize.nori.feature.files.rememberImportPicker
+import app.thraize.nori.data.RestoreResult
 import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.NoirMode
 import app.thraize.nori.data.source.SourceState
@@ -63,19 +68,24 @@ import org.koin.compose.koinInject
 
 @Composable
 fun YouScreen(
+    onOpenStats: () -> Unit = {},
     settings: Settings = koinInject(),
     stats: StatsStore = koinInject(),
     repository: MangaRepository = koinInject(),
     noir: NoirMode = koinInject(),
+    backup: BackupManager = koinInject(),
 ) {
     val c = Nori.colors
     val data by settings.data.collectAsState()
     val statsData by stats.data.collectAsState()
     val sourceStatus by repository.sourceStatus.collectAsState()
     val scope = rememberCoroutineScope()
+    val importFile = rememberImportPicker()
     var checking by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
-    HideDockWhile(confirming)
+    var confirmRestore by remember { mutableStateOf(false) }
+    var restoreResult by remember { mutableStateOf<RestoreResult?>(null) }
+    HideDockWhile(confirming || confirmRestore || restoreResult != null)
 
     Column(
         Modifier
@@ -86,7 +96,7 @@ fun YouScreen(
     ) {
         Text("You", style = NoriType.screenTitle, color = c.ink, modifier = Modifier.padding(top = 18.dp, bottom = 16.dp))
 
-        ReadingCard(statsData.summary())
+        ReadingCard(statsData.summary(), onClick = onOpenStats)
 
         Spacer(Modifier.height(22.dp))
         GroupTitle("Preferences")
@@ -105,6 +115,36 @@ fun YouScreen(
                     options = listOf(NoriIcons.Picture to "Original quality", NoriIcons.Leaf to "Data saver"),
                     selected = data.downloadQuality.ordinal,
                     onSelect = { i -> settings.update { it.copy(downloadQuality = ImageQuality.entries[i]) } },
+                )
+            }
+            SettingDivider()
+            SettingRow(
+                icon = NoriIcons.Download, tint = c.pastels[2], title = "Download ahead",
+                hint = "Keep the next chapters saved while you read",
+            ) {
+                ChoiceChips(
+                    options = listOf("Off" to 0, "1" to 1, "3" to 3, "5" to 5, "10" to 10),
+                    selected = data.downloadAhead,
+                    onSelect = { n -> settings.update { it.copy(downloadAhead = n) } },
+                )
+            }
+            if (data.downloadAhead > 0) {
+                SettingDivider()
+                SettingRow(title = "Wi-Fi only", hint = "Wait for a connection that isn't metered") {
+                    NoriSwitch(
+                        checked = data.downloadAheadWifiOnly,
+                        onCheckedChange = { on -> settings.update { it.copy(downloadAheadWifiOnly = on) } },
+                    )
+                }
+            }
+            SettingDivider()
+            SettingRow(
+                icon = NoriIcons.Trash, tint = c.pastels[5], title = "Delete after reading",
+                hint = "Remove saved chapters once you've finished them",
+            ) {
+                NoriSwitch(
+                    checked = data.deleteAfterRead,
+                    onCheckedChange = { on -> settings.update { it.copy(deleteAfterRead = on) } },
                 )
             }
             SettingDivider()
@@ -131,6 +171,28 @@ fun YouScreen(
                         }
                     },
                 )
+            }
+        }
+
+        // Only shown while Noir mode is on: the settings of a hidden mode must not give it away.
+        if (data.noir) {
+            Spacer(Modifier.height(22.dp))
+            GroupTitle("Noir")
+            Card {
+                SettingRow(title = "Hide in app switcher", hint = "A blank cover in recents; no screenshots on Android") {
+                    NoriSwitch(
+                        checked = data.noirCover,
+                        onCheckedChange = { on -> settings.update { it.copy(noirCover = on) }; noir.applyCover() },
+                    )
+                }
+                SettingDivider()
+                SettingRow(title = "Lock", hint = "Face ID or your passcode when you open Nori or come back") {
+                    NoriSwitch(checked = data.noirLock, onCheckedChange = { on -> settings.update { it.copy(noirLock = on) } })
+                }
+                SettingDivider()
+                SettingRow(title = "Incognito reading", hint = "No progress, history, recents or stats for adult titles") {
+                    NoriSwitch(checked = data.noirIncognito, onCheckedChange = { on -> settings.update { it.copy(noirIncognito = on) } })
+                }
             }
         }
 
@@ -197,6 +259,38 @@ fun YouScreen(
             ReaderOptionsPanel(data, settings::update)
         }
 
+        Spacer(Modifier.height(22.dp))
+        if (data.blockedGroups.isNotEmpty()) {
+            GroupTitle("Hidden groups")
+            Card {
+                data.blockedGroups.sorted().forEachIndexed { i, group ->
+                    if (i > 0) SettingDivider()
+                    SettingRow(title = group, hint = "Their chapters are hidden everywhere") {
+                        PillButton(onClick = { settings.update { it.copy(blockedGroups = it.blockedGroups - group) } }, text = "Show", filled = false)
+                    }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+        }
+        GroupTitle("Your files")
+        Card {
+            SettingRow(title = "Import comics", hint = "A CBZ, ZIP or PDF from this device, read offline like any saved chapter") {
+                PillButton(onClick = importFile, text = "Import", filled = false)
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        GroupTitle("Backup")
+        Card {
+            SettingRow(title = "Export backup", hint = "Library, progress, bookmarks, lists and settings in one file") {
+                PillButton(onClick = { backup.export() }, text = "Export", filled = false)
+            }
+            SettingDivider()
+            SettingRow(title = "Restore from backup", hint = "Replaces what is on this device") {
+                PillButton(onClick = { confirmRestore = true }, text = "Restore", filled = false)
+            }
+        }
+
         Spacer(Modifier.height(26.dp))
         Text(
             "Powered by MangaDex",
@@ -221,6 +315,32 @@ fun YouScreen(
         )
     }
 
+    if (confirmRestore) {
+        NoriDialog(
+            title = "Restore a backup?",
+            body = "Your library, progress, bookmarks, lists and settings are replaced by the ones in the backup. Saved chapters are not touched.",
+            confirm = "Choose file",
+            destructive = true,
+            onConfirm = {
+                confirmRestore = false
+                backup.restore { restoreResult = it }
+            },
+            onDismiss = { confirmRestore = false },
+        )
+    }
+    restoreResult?.let { result ->
+        NoriDialog(
+            title = if (result is RestoreResult.Restored) "Backup restored" else "Couldn't restore",
+            body = when (result) {
+                is RestoreResult.Restored -> "${result.titles} titles in your library, ${result.read} chapters marked read."
+                is RestoreResult.Invalid -> result.reason
+            },
+            confirm = "Done",
+            onConfirm = { restoreResult = null },
+            onDismiss = { restoreResult = null },
+        )
+    }
+
     if (confirming) {
         NoriDialog(
             title = "18+",
@@ -237,7 +357,7 @@ fun YouScreen(
 
 /** The streak as the headline, with the week's pages and the all-time chapters beside it. */
 @Composable
-private fun ReadingCard(summary: ReadingSummary) {
+private fun ReadingCard(summary: ReadingSummary, onClick: () -> Unit) {
     val c = Nori.colors
     val shape = RoundedCornerShape(28.dp)
     Row(
@@ -246,6 +366,7 @@ private fun ReadingCard(summary: ReadingSummary) {
             .clip(shape)
             .background(c.pastels[0])
             .border(1.dp, c.hairline.copy(alpha = 0.6f), shape)
+            .clickable(role = Role.Button, onClickLabel = "Reading stats", onClick = onClick)
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -256,6 +377,9 @@ private fun ReadingCard(summary: ReadingSummary) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(NoriIcons.Flame, null, tint = c.ink, modifier = Modifier.size(16.dp)) }
                 Text("Streak", style = NoriType.chip, color = c.ink)
+                Spacer(Modifier.weight(1f))
+                // The whole card opens the stats page.
+                Icon(NoriIcons.ChevronRight, "Reading stats", tint = c.ink.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
             }
             Text(
                 summary.streak.toString(),
@@ -320,3 +444,24 @@ private fun Card(padded: Boolean = false, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+
+/** A few small choices in a row, the chosen one filled: for settings with a handful of numeric values. */
+@Composable
+private fun ChoiceChips(options: List<Pair<String, Int>>, selected: Int, onSelect: (Int) -> Unit) {
+    val c = Nori.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        options.forEach { (label, value) ->
+            val on = value == selected
+            Text(
+                label,
+                style = NoriType.chip,
+                color = if (on) c.onAccent else c.ink,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (on) c.accent else c.accentSoft)
+                    .clickable(role = Role.RadioButton) { onSelect(value) }
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+            )
+        }
+    }
+}

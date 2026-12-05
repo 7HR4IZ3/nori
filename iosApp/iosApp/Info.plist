@@ -27,6 +27,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock Nori with Face ID.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save manga pages you like to your Photos.</string>
 	<key>UIApplicationShortcutItems</key>

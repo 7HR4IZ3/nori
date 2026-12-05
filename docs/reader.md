@@ -19,6 +19,14 @@
 
 Mode, direction and spread choices are stored **per title** (`TitlePrefsStore`).
 
+## Continuous, merged and automatic reading
+
+- **Continuous** appends the next chapter's pages after the last page, so there is no chapter-end screen. It works in every mode (the reader keeps a list of segments, one per chapter).
+- **Merge chapters** (on by default) folds chapters numbered 21, 21.1, 21.5... into one entry with a small note of the parts, and reads them as one run.
+- **Auto-read** has a play button in the bottom bar and a speed slider in the options. Scroll mode glides at a steady speed, Swipe turns pages on a timer, and Flip uses the slower paper turn. Dragging the strip stops it in Scroll mode, and the screen stays awake while it runs.
+- **Reader tint**: Paper, Sepia, Gray, Dim or System. System is paper by day and dim when the app is dark.
+- **Download ahead** and **delete after reading** (in You) act as you read; imported files are never deleted that way.
+
 From chapter selection you can mark chapters read, unread, or "read up to here".
 
 ## How pages are laid out

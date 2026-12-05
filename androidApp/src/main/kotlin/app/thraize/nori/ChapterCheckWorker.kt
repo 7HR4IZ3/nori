@@ -44,7 +44,7 @@ class ChapterCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val muted = settings.current.mutedSources
         val shelf = (library.items.value + downloads.saved.value.values.map { it.manga })
             .distinctBy { it.id }
-            .filter { it.source.name !in muted }
+            .filter { it.source.name !in muted && it.id !in settings.current.mutedTitles }
         if (shelf.isEmpty()) return Result.success()
 
         val chapters = try {

@@ -118,7 +118,7 @@ class UpdatesViewModel(
             val muted = settings.current.mutedSources
             val shelf = (library.items.value + downloads.saved.value.values.map { it.manga })
                 .distinctBy { it.id }
-                .filter { it.source.name !in muted && settings.isVisible(it.id) }
+                .filter { it.source.name !in muted && it.id !in settings.current.mutedTitles && settings.isVisible(it.id) }
             _state.update {
                 it.copy(
                     loading = if (silent) it.loading else true,

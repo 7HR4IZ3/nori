@@ -3,6 +3,7 @@ package app.thraize.nori.data.downloads
 import app.thraize.nori.core.storage.AppDirs
 import app.thraize.nori.core.storage.AppScope
 import app.thraize.nori.core.storage.JsonStore
+import app.thraize.nori.data.ImportedShelf
 import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.Settings
 import app.thraize.nori.data.pages.ChapterSession
@@ -79,7 +80,7 @@ class DownloadManager(
     private val repository: MangaRepository,
     private val fetcher: PageFetcher,
     private val settings: Settings,
-) {
+) : ImportedShelf {
     private val _saved = MutableStateFlow<Map<String, SavedManga>>(emptyMap())
     val saved: StateFlow<Map<String, SavedManga>> = _saved.asStateFlow()
 
@@ -109,6 +110,8 @@ class DownloadManager(
     fun chapterDir(mangaId: String, chapterId: String): Path = dirs.downloads / mangaId / chapterId
 
     fun coverPath(saved: SavedManga): Path? = saved.coverFile?.let { dirs.downloads / saved.manga.id / it }
+
+    override fun savedTitle(mangaId: String): SavedManga? = _saved.value[mangaId]
 
     fun stateOf(mangaId: String, chapterId: String): SavedChapter? =
         _saved.value[mangaId]?.chapters?.firstOrNull { it.chapter.id == chapterId }
@@ -144,6 +147,20 @@ class DownloadManager(
         persist(manga.id)
         app.scope.launch { ensureCover(manga) }
         toQueue.forEach { queue.trySend(it) }
+    }
+
+    /**
+     * Registers chapters whose pages are already in their folders (an imported file): they are saved the way a finished download
+     * is, so the reader, Downloads tab and Detail treat them like any saved chapter, with nothing to fetch.
+     */
+    override fun addImported(manga: Manga, chapters: List<SavedChapter>, coverFile: String?) {
+        _saved.update { map ->
+            val existing = map[manga.id] ?: SavedManga(manga)
+            val byId = existing.chapters.associateBy { it.chapter.id }.toMutableMap()
+            chapters.forEach { byId[it.chapter.id] = it }
+            map + (manga.id to existing.copy(manga = manga, coverFile = coverFile ?: existing.coverFile, chapters = sortChapters(byId.values)))
+        }
+        persist(manga.id)
     }
 
     /** Deletes saved/queued chapters (cancelling an in-flight one) and their files. */

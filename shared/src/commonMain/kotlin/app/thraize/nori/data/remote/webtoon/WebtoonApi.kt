@@ -1,5 +1,8 @@
 package app.thraize.nori.data.remote.webtoon
 
+import app.thraize.nori.core.config.CacheTtl
+import app.thraize.nori.data.remote.HtmlFetcher
+import app.thraize.nori.data.remote.ResponseCache
 import app.thraize.nori.core.network.NoriJson
 import app.thraize.nori.core.network.RateLimiter
 import app.thraize.nori.data.remote.ApiException
@@ -13,6 +16,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration
 
 /** A WEBTOON site language; each has its own catalog under `/{code}/`. */
 data class WtLanguage(val code: String)
@@ -46,17 +50,20 @@ class WtEpisode(
  * mobile site's JSON episode list. Read-only, one request at a time, no account.
  */
 class WebtoonApi(
-    private val http: HttpClient,
-    private val limiter: RateLimiter,
+    http: HttpClient,
+    limiter: RateLimiter,
+    cache: ResponseCache? = null,
 ) {
-    suspend fun ranking(lang: WtLanguage, tab: String): String = html(lang, "${lang.code}/ranking/$tab")
+    private val fetcher = HtmlFetcher(http, limiter, cache)
+
+    suspend fun ranking(lang: WtLanguage, tab: String): String = html(lang, "${lang.code}/ranking/$tab", CacheTtl.LIST)
 
     suspend fun search(lang: WtLanguage, query: String): String =
-        html(lang, "${lang.code}/search") { parameter("keyword", query) }
+        html(lang, "${lang.code}/search", CacheTtl.SEARCH) { parameter("keyword", query) }
 
     /** The site redirects any slug to the real title, so the number is all that's needed. */
     suspend fun titlePage(lang: WtLanguage, titleNo: Int): String =
-        html(lang, "${lang.code}/a/a/list") { parameter("title_no", titleNo) }
+        html(lang, "${lang.code}/a/a/list", CacheTtl.CHAPTERS) { parameter("title_no", titleNo) }
 
     suspend fun viewer(lang: WtLanguage, titleNo: Int, episodeNo: Int): String =
         html(lang, "${lang.code}/a/a/e/viewer") {
@@ -65,7 +72,7 @@ class WebtoonApi(
         }
 
     suspend fun episodes(titleNo: Int): List<WtEpisode> {
-        val body = fetch("https://m.webtoons.com/api/v1/webtoon/$titleNo/episodes") {
+        val body = fetch("https://m.webtoons.com/api/v1/webtoon/$titleNo/episodes", CacheTtl.CHAPTERS) {
             parameter("pageSize", 99999)
             header(HttpHeaders.Referrer, "https://m.webtoons.com/")
             header(HttpHeaders.Cookie, cookie(WtLanguages.first()))
@@ -77,35 +84,17 @@ class WebtoonApi(
         }
     }
 
-    private suspend fun html(lang: WtLanguage, path: String, block: HttpRequestBuilder.() -> Unit = {}): String =
-        fetch(path) {
+    private suspend fun html(lang: WtLanguage, path: String, ttl: Duration? = null, block: HttpRequestBuilder.() -> Unit = {}): String =
+        fetch(path, ttl) {
             header(HttpHeaders.Cookie, cookie(lang))
             block()
         }
 
     private fun cookie(lang: WtLanguage) = "locale=${lang.code}; ageGatePass=true; needGDPR=false"
 
-    private suspend fun fetch(url: String, block: HttpRequestBuilder.() -> Unit): String {
-        var attempt = 0
-        while (true) {
-            limiter.acquire()
-            val response = try {
-                http.get(url, block)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (attempt++ >= 1) throw ApiException.Network(e)
-                limiter.penalize(500)
-                continue
-            }
-            val status = response.status
-            if (status.value == 429 || status.value >= 500) {
-                if (attempt++ >= 2) throw ApiException.Http(status.value, null)
-                limiter.penalize(1_000L shl (attempt - 1))
-                continue
-            }
-            if (!status.isSuccess()) throw ApiException.Http(status.value, null)
-            return response.bodyAsText()
-        }
-    }
+    private suspend fun fetch(url: String, ttl: Duration? = null, block: HttpRequestBuilder.() -> Unit): String =
+        fetcher.get(url, ttl, block)
+
+    /** Forget every stored answer (pull to refresh). */
+    fun forget() = fetcher.forget()
 }

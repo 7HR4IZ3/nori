@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,11 +69,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.ui.PlatformBackHandler
 import app.thraize.nori.core.nav.BrowseSpec
+import app.thraize.nori.core.ui.rememberHaptics
+import app.thraize.nori.data.ChapterElsewhere
 import app.thraize.nori.core.ui.HideDockWhile
 import app.thraize.nori.core.ui.LocalLandscape
 import app.thraize.nori.core.ui.LocalWide
 import app.thraize.nori.core.ui.horizontalSafeArea
 import app.thraize.nori.core.ui.components.PullToRefresh
+import app.thraize.nori.data.Recommendation
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.MangaCard
@@ -97,6 +102,7 @@ import app.thraize.nori.core.ui.theme.NoriType
 import app.thraize.nori.core.util.compactCount
 import app.thraize.nori.core.util.ratingText
 import app.thraize.nori.domain.Chapter
+import app.thraize.nori.data.today
 import app.thraize.nori.domain.CoverSize
 import app.thraize.nori.domain.Manga
 import app.thraize.nori.domain.AllLanguages
@@ -109,6 +115,7 @@ import app.thraize.nori.domain.source
 import app.thraize.nori.domain.languageSelection
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import kotlinx.coroutines.launch
 
 @Composable
 fun DetailScreen(
@@ -123,12 +130,36 @@ fun DetailScreen(
     onOpenSource: (SourceKind) -> Unit = {},
     /** The arrow on "More like this": the whole list as a page, with more loading below it. */
     onOpenSimilar: (BrowseSpec) -> Unit = {},
+    /** "Read on <source>" from the chapter menu: that source's copy of this chapter. */
+    onReadElsewhere: (mangaId: String, chapterId: String) -> Unit = { _, _ -> },
     viewModel: DetailViewModel = koinViewModel(key = mangaId, parameters = { parametersOf(mangaId) }),
 ) {
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val listState = rememberLazyListState()
     var removeChapter by remember { mutableStateOf<ChapterRow?>(null) }
+    // The menu that opens when a chapter is held down, the details dialog it can lead to, and merged parts shown in place.
+    var menuRow by remember { mutableStateOf<ChapterRow?>(null) }
+    var detailsOf by remember { mutableStateOf<ChapterRow?>(null) }
+    var blockGroupAsk by remember { mutableStateOf<String?>(null) }
+    var expandedParts by remember { mutableStateOf(setOf<String>()) }
+    var elsewhere by remember { mutableStateOf<List<ChapterElsewhere>>(emptyList()) }
+    // First page of the held chapter, for the menu's preview; null while it loads (or if it can't be reached).
+    var preview by remember { mutableStateOf<String?>(null) }
+    var previewPending by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    LaunchedEffect(menuRow?.chapter?.id) {
+        elsewhere = emptyList()
+        preview = null
+        val row = menuRow ?: return@LaunchedEffect
+        previewPending = true
+        launch {
+            preview = viewModel.previewOf(row.chapter)
+            previewPending = false
+        }
+        elsewhere = viewModel.elsewhere(row.chapter)
+    }
+    PlatformBackHandler(menuRow != null) { menuRow = null }
     var removeAll by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var showLanguages by remember { mutableStateOf(false) }
@@ -147,7 +178,7 @@ fun DetailScreen(
     PlatformBackHandler(selectMode) { exitSelect() }
     PlatformBackHandler(showLanguages) { showLanguages = false }
     // Sheets, dialogs and the selection bar need the whole bottom edge: tuck the dock away meanwhile.
-    HideDockWhile(selectMode || showLanguages || showSources || removeAll || removeChapter != null)
+    HideDockWhile(selectMode || showLanguages || showSources || removeAll || removeChapter != null || menuRow != null || detailsOf != null)
 
     // The floating top bar turns solid once the hero scrolls away, so it never sits over text.
     val pastHero by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 520 } }
@@ -187,6 +218,10 @@ fun DetailScreen(
                     topEdgeExtra = 70.dp, // the solid top bar covers the first rows
                     rowIndexForKey = { key -> rowsNow.indexOfFirst { it.chapter.id == key } },
                     onBegin = { selectMode = true; dragBase = selected },
+                    onLongPress = { index ->
+                        haptics.soft()
+                        rowsNow.getOrNull(index)?.let { menuRow = it }
+                    },
                     onRange = { anchor, current ->
                         val lo = minOf(anchor, current)
                         val hi = maxOf(anchor, current)
@@ -255,6 +290,19 @@ fun DetailScreen(
                             SourceIcon(manga.source, size = 16.dp)
                             Text(manga.source.title, style = NoriType.chip, color = c.inkSoft)
                             Icon(NoriIcons.ChevronRight, null, tint = c.inkSoft, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+
+                ui.cadence?.let { cadence ->
+                    item(key = "cadence") {
+                        Row(
+                            Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(NoriIcons.Clock, null, tint = c.inkSoft, modifier = Modifier.size(15.dp))
+                            Text(cadence.describe(today()), style = NoriType.small, color = c.inkSoft)
                         }
                     }
                 }
@@ -340,6 +388,17 @@ fun DetailScreen(
                                     ),
                                 )
                             },
+                        )
+                    }
+                }
+
+                if (ui.recommendationsAvailable) {
+                    item(key = "recs") {
+                        RecommendationsRow(
+                            items = ui.recommendations,
+                            loading = ui.loadingRecommendations,
+                            onLoad = viewModel::loadRecommendations,
+                            onPick = { onOpenSimilar(BrowseSpec.Search(it.title)) },
                         )
                     }
                 }
@@ -442,17 +501,29 @@ fun DetailScreen(
                             },
                         )
                     }
-                    else -> items(ui.rows, key = { it.chapter.id }) { row ->
-                        ChapterItem(
-                            row = row,
-                            selectMode = selectMode,
-                            isSelected = row.chapter.id in selected,
-                            onClick = { if (selectMode) toggle(row.chapter.id) else onRead(row.chapter.id) },
-                            onDownload = { viewModel.download(row) },
-                            onRemove = { removeChapter = row },
-                            onCancel = { viewModel.removeDownload(row) },
-                            onRetry = viewModel::retryDownloads,
-                        )
+                    else -> {
+                        // A merged chapter can be opened up to show its parts right under it.
+                        val entries = ui.rows.flatMap { row ->
+                            listOf(row to false) + if (row.chapter.id in expandedParts) row.partRows.map { it to true } else emptyList()
+                        }
+                        items(entries, key = { (row, isPart) -> if (isPart) "part:${row.chapter.id}" else row.chapter.id }) { (row, isPart) ->
+                            ChapterItem(
+                                row = row,
+                                isPart = isPart,
+                                selectMode = selectMode,
+                                isSelected = !isPart && row.chapter.id in selected,
+                                onClick = {
+                                    when {
+                                        selectMode -> if (!isPart) toggle(row.chapter.id)
+                                        else -> onRead(row.chapter.id)
+                                    }
+                                },
+                                onDownload = { viewModel.download(row) },
+                                onRemove = { removeChapter = row },
+                                onCancel = { viewModel.removeDownload(row) },
+                                onRetry = viewModel::retryDownloads,
+                            )
+                        }
                     }
                 }
             }
@@ -492,12 +563,13 @@ fun DetailScreen(
                     modifier = Modifier.weight(1f).alpha(barAlpha),
                 )
                 val current = ui.manga
-                if (current != null && ui.alternatives.isNotEmpty()) {
+                if (current != null && (ui.alternatives.isNotEmpty() || ui.otherSourcesExist)) {
                     SourceSelectorButton(
                         contentDescription = "Switch source",
                         onClick = {
                             showSources = !showSources
-                            if (showSources) viewModel.loadAvailability()
+                            // The other sources are searched now, the first time the menu opens, not when the title loads.
+                            if (showSources) viewModel.openSourceMenu()
                         },
                     ) {
                         SourceIcon(current.source, size = 26.dp, ring = false)
@@ -507,7 +579,7 @@ fun DetailScreen(
         }
 
         // Source dropdown, anchored under the top-right control.
-        AnimatedVisibility(showSources && ui.alternatives.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showSources, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -516,7 +588,7 @@ fun DetailScreen(
         }
         val menuManga = ui.manga
         AnimatedVisibility(
-            showSources && menuManga != null && ui.alternatives.isNotEmpty(),
+            showSources && menuManga != null,
             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 62.dp, end = 16.dp),
             enter = fadeIn() + scaleIn(transformOrigin = TransformOrigin(1f, 0f), initialScale = 0.9f),
             exit = fadeOut(),
@@ -546,7 +618,64 @@ fun DetailScreen(
                             },
                         ) { SourceIcon(item.source, size = 24.dp, ring = false) }
                     }
+                    // The search is done when the menu opens: say so while it runs, and when it found nothing.
+                    if (!ui.alternativesLoaded) {
+                        SourceMenuRow(label = "Looking on other sources…", selected = false, enabled = false, onClick = {}) {
+                            Icon(NoriIcons.Refresh, null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
+                        }
+                    } else if (ui.alternatives.isEmpty()) {
+                        SourceMenuRow(label = "Not found on other sources", selected = false, enabled = false, onClick = {}) {
+                            Icon(NoriIcons.Close, null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
+                        }
+                    }
                 }
+            }
+        }
+
+        // The chapter menu (hold a chapter): dim the page, slide the sheet up from the bottom.
+        AnimatedVisibility(menuRow != null, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.4f))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menuRow = null },
+            )
+        }
+        // Kept after the row is gone so the sheet slides out with its content instead of collapsing.
+        var lastMenuRow by remember { mutableStateOf<ChapterRow?>(null) }
+        if (menuRow != null) lastMenuRow = menuRow
+        AnimatedVisibility(
+            menuRow != null,
+            Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            lastMenuRow?.let { row ->
+                ChapterMenuSheet(
+                    row = row,
+                    continuingHere = ui.resume?.let { r -> r.continuing && row.all.any { it.id == r.chapterId } } == true,
+                    partsShown = row.chapter.id in expandedParts,
+                    elsewhere = elsewhere,
+                    preview = preview,
+                    previewPending = previewPending,
+                    onDismiss = { menuRow = null },
+                    onRead = { onRead(row.chapter.id) },
+                    onStartOver = { viewModel.startOver(row.chapter); onRead(row.chapter.id) },
+                    onToggleRead = { viewModel.markRead(setOf(row.chapter.id), read = !row.read) },
+                    onReadUpTo = { viewModel.readUpTo(row) },
+                    onSave = { viewModel.download(row) },
+                    onCancel = { viewModel.removeDownload(row) },
+                    onRetry = viewModel::retryDownloads,
+                    onRemove = { removeChapter = row },
+                    onSaveNext = { viewModel.saveFrom(row, 5) },
+                    onSelect = { selectMode = true; selected = setOf(row.chapter.id) },
+                    onToggleParts = {
+                        expandedParts = if (row.chapter.id in expandedParts) expandedParts - row.chapter.id else expandedParts + row.chapter.id
+                    },
+                    onReadElsewhere = { e -> onReadElsewhere(e.manga.id, e.chapter.id) },
+                    onDetails = { detailsOf = row },
+                    onBlockGroup = if (row.chapter.source == SourceKind.MangaDex) ({ blockGroupAsk = row.chapter.group }) else null,
+                )
             }
         }
 
@@ -641,6 +770,25 @@ fun DetailScreen(
             confirm = "Remove",
             onConfirm = { viewModel.removeDownload(row); removeChapter = null },
             onDismiss = { removeChapter = null },
+        )
+    }
+    blockGroupAsk?.let { group ->
+        NoriDialog(
+            title = "Hide $group?",
+            body = "Chapters uploaded by this group disappear from every title, and another group's upload of the same chapter shows instead. You can bring them back in You.",
+            confirm = "Hide",
+            destructive = true,
+            onConfirm = { viewModel.blockGroup(group); blockGroupAsk = null },
+            onDismiss = { blockGroupAsk = null },
+        )
+    }
+    detailsOf?.let { row ->
+        NoriDialog(
+            title = row.chapter.label,
+            body = chapterDetails(row.chapter, row.parts),
+            confirm = "Close",
+            onConfirm = { detailsOf = null },
+            onDismiss = { detailsOf = null },
         )
     }
     if (removeAll) {
@@ -788,6 +936,7 @@ private fun ActionChip(text: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun ChapterItem(
     row: ChapterRow,
+    isPart: Boolean = false,
     selectMode: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -803,7 +952,7 @@ private fun ChapterItem(
             .fillMaxWidth()
             .background(if (isSelected) c.accentSoft.copy(alpha = 0.6f) else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 24.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = if (isPart) 44.dp else 24.dp, end = 16.dp, top = if (isPart) 6.dp else 10.dp, bottom = if (isPart) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).alpha(if (row.read) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -833,7 +982,9 @@ private fun ChapterItem(
             Text(meta, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        if (selectMode) {
+        if (selectMode && isPart) {
+            Spacer(Modifier.size(42.dp))
+        } else if (selectMode) {
             // Same 42 dp slot as the normal save button, so rows keep identical padding and spacing.
             Box(
                 Modifier
@@ -904,3 +1055,69 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) = NoriDialog(title, body, confirm, onConfirm, onDismiss, destructive = true)
+
+/**
+ * "People also read", from AniList. It stays a single quiet row until tapped (it costs two requests to a site that is not
+ * even a source), then shows the suggestions; tapping one searches every source for it.
+ */
+@Composable
+private fun RecommendationsRow(
+    items: List<Recommendation>?,
+    loading: Boolean,
+    onLoad: () -> Unit,
+    onPick: (Recommendation) -> Unit,
+) {
+    val c = Nori.colors
+    Column(Modifier.padding(top = 20.dp)) {
+        Row(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .then(
+                    if (items == null && !loading) {
+                        Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Show recommendations", onClick = onLoad)
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(c.pastels[3]),
+                contentAlignment = Alignment.Center,
+            ) { Icon(NoriIcons.Heart, null, tint = c.ink, modifier = Modifier.size(17.dp)) }
+            Text("People also read", style = NoriType.sectionTitle, color = c.ink, modifier = Modifier.weight(1f))
+            if (items == null && !loading) Icon(NoriIcons.ChevronRight, "Show", tint = c.inkSoft, modifier = Modifier.size(20.dp))
+        }
+        when {
+            loading -> Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(3) {
+                    Box(Modifier.width(118.dp).aspectRatio(2f / 3f).breathing().clip(RoundedCornerShape(14.dp)).background(c.pastels[it + 1]))
+                }
+            }
+            items != null && items.isEmpty() ->
+                Text("AniList has nothing for this one.", style = NoriType.small, color = c.inkSoft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+            items != null -> LazyRow(
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(items, key = { it.id }) { rec ->
+                    Column(Modifier.width(118.dp).clickable(role = Role.Button, onClick = { onPick(rec) })) {
+                        CoverImage(
+                            url = rec.cover,
+                            seed = rec.id.toString(),
+                            contentDescription = rec.title,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, c.hairline, RoundedCornerShape(14.dp)),
+                        )
+                        Text(rec.title, style = NoriType.caption, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        rec.score?.let { Text(ratingText(it / 10.0), style = NoriType.small, color = c.inkSoft) }
+                    }
+                }
+            }
+        }
+    }
+}

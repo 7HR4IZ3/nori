@@ -46,11 +46,23 @@ class BrowseViewModel(
     private val repository: MangaRepository,
 ) : ViewModel() {
     /** Where the titles come from: a genre, or the popular / newest feed (optionally fixed to a sort and some sources). */
-    private class Feed(val genre: String?, val dexTagId: String?, val kinds: Set<SourceKind>?, val fixedSort: ExploreSort?)
+    private class Feed(
+        val genre: String?,
+        val dexTagId: String?,
+        val kinds: Set<SourceKind>?,
+        val fixedSort: ExploreSort?,
+        /** MangaDex author id, for "more by this author". */
+        val authorId: String? = null,
+        /** A text search instead of a feed. */
+        val search: String? = null,
+    )
 
     private val feed: Feed? = when (spec) {
         is BrowseSpec.Tag -> Feed(spec.name, spec.tagId, null, null)
         is BrowseSpec.Source -> Feed(null, null, setOf(spec.kind), null)
+        // Only MangaDex knows its authors by id.
+        is BrowseSpec.Author -> Feed(null, null, setOf(SourceKind.MangaDex), null, authorId = spec.id)
+        is BrowseSpec.Search -> Feed(null, null, null, null, search = spec.query)
         is BrowseSpec.Section -> spec.like?.let { Feed(it.name, it.tagId, null, null) } ?: when {
             spec.id == "trending" -> Feed(null, null, null, ExploreSort.Best)
             spec.id == "updated" -> Feed(null, null, null, ExploreSort.Updated)
@@ -68,7 +80,7 @@ class BrowseViewModel(
 
     /** The sort chips: MangaDex can sort four ways; a rail's own feed has a fixed order. */
     val sorts: List<ExploreSort> = when {
-        spec is BrowseSpec.Section -> emptyList()
+        spec is BrowseSpec.Section || spec is BrowseSpec.Search -> emptyList()
         spec is BrowseSpec.Source && spec.kind != SourceKind.MangaDex -> listOf(ExploreSort.Best, ExploreSort.Updated)
         else -> ExploreSort.entries
     }
@@ -206,6 +218,13 @@ class BrowseViewModel(
     private suspend fun fetch(kind: SourceKind, page: Int): List<Manga> {
         val f = feed ?: return emptyList()
         val sort = f.fixedSort ?: _state.value.sort
+        f.search?.let { text ->
+            if (kind == SourceKind.MangaDex) {
+                return repository.search(MangaQuery(limit = DEX_PAGE, offset = page * DEX_PAGE, title = text))
+            }
+            // The other sources answer a search with their one best page.
+            return if (page == 0) repository.searchExtras(text, EXTRA_PAGE, only = setOf(kind)) else emptyList()
+        }
         if (kind == SourceKind.MangaDex) {
             val tags = if (f.genre != null) listOf(dexTagId(f) ?: return emptyList()) else emptyList()
             if ((page + 1) * DEX_PAGE > MAX_OFFSET) return emptyList()
@@ -215,7 +234,9 @@ class BrowseViewModel(
                 ExploreSort.TopRated -> MangaOrder.Rating
                 ExploreSort.New -> MangaOrder.CreatedAt
             }
-            return repository.search(MangaQuery(limit = DEX_PAGE, offset = page * DEX_PAGE, order = order, includedTags = tags))
+            return repository.search(
+                MangaQuery(limit = DEX_PAGE, offset = page * DEX_PAGE, order = order, includedTags = tags, authorOrArtist = f.authorId),
+            )
         }
         return if (f.genre != null) {
             repository.extraPage(kind, FeedKind.Genre, f.genre, page, EXTRA_PAGE)

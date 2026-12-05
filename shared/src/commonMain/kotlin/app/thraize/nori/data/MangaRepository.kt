@@ -21,7 +21,10 @@ import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.domain.source
 import app.thraize.nori.domain.sourceOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.async
@@ -40,6 +43,10 @@ class MangaRepository(
     private val scores: CommunityScores,
     private val health: SourceHealth = SourceHealth(),
     private val random: Random = Random.Default,
+    /** Where source calls (and parsing their answers) run: off the main thread. Tests pass the empty context to keep their virtual clock. */
+    private val workContext: CoroutineContext = Dispatchers.Default,
+    /** Imported files: answers detail and chapter lookups for their ids, and is never part of browsing or search. */
+    private val local: ExtraSource? = null,
 ) {
     /**
      * The sources that are on right now: everything installed, minus the adult-only ones unless Noir mode is on.
@@ -61,6 +68,7 @@ class MangaRepository(
         chapterCache.clear()
         recentCache.clear()
         alternativesCache.clear()
+        api.forget()
         installed.forEach { it.forget() }
     }
 
@@ -98,6 +106,7 @@ class MangaRepository(
         skipIfDown: Boolean = false,
         block: suspend () -> T,
     ): T {
+        if (kind == SourceKind.Local) return block() // on the device: no waiting, nothing to learn about its health
         if (skipIfDown && health.shouldSkip(kind)) {
             throw ApiException.Source(health.status.value[kind]?.detail ?: "Not responding")
         }
@@ -105,7 +114,9 @@ class MangaRepository(
     }
 
     private suspend fun <T> trackedCall(kind: SourceKind, timeoutMs: Long, block: suspend () -> T): T = try {
-        val answer = withTimeoutOrNull(timeoutMs) { Answer(block()) } ?: throw ApiException.Source("Took too long to answer")
+        // Run the call (and the parsing of what comes back: a big chapter list is megabytes of HTML) off the main thread.
+        val answer = withTimeoutOrNull(timeoutMs) { Answer(withContext(workContext) { block() }) }
+            ?: throw ApiException.Source("Took too long to answer")
         health.ok(kind)
         answer.value
     } catch (e: CancellationException) {
@@ -122,6 +133,9 @@ class MangaRepository(
     private val tagCache = TtlCache<Unit, List<MangaTag>>()
     private val recentCache = TtlCache<String, List<Chapter>>()
     private val alternativesCache = TtlCache<String, List<Manga>>(30.minutes)
+
+    /** A chapter's at-home answer is good for about 15 minutes; 10 leaves room. */
+    private val atHomeCache = TtlCache<String, AtHomeDto>(10.minutes)
     /** Feeds are fetched in parallel (and by the background worker), the cache itself isn't thread-safe. */
     private val recentLock = Mutex()
 
@@ -151,6 +165,7 @@ class MangaRepository(
             // loads the full title; each source caches it briefly itself.
             ?: return mangaCache.getOrLoad(id) { tracked(SourceKind.MangaDex, DETAIL_TIMEOUT_MS) { api.getManga(id).toDomain() } }
         val loaded = tracked(extra.kind, DETAIL_TIMEOUT_MS) { extra.manga(id) }
+        if (extra.kind == SourceKind.Local) return loaded // always read fresh: importing more changes it
         // These sources have no rating filter of their own, so the 18+ setting is enforced on the title page.
         if (loaded.contentRating !in settings.allowedRatings()) throw ApiException.Source("Hidden by your 18+ setting")
         return loaded.also { mangaCache.put(id, it) }
@@ -222,6 +237,7 @@ class MangaRepository(
 
     /** The same title (exact name) in every other source, for "read it here instead". */
     suspend fun alternatives(manga: Manga): List<Manga> {
+        if (manga.source == SourceKind.Local) return emptyList() // a file's name is not searched for on any site
         val wanted = normalizeTitle(manga.title)
         if (wanted.isEmpty()) return emptyList()
         // Opening a title asks every source about it; remember the answer so going back and forth is instant.
@@ -286,6 +302,7 @@ class MangaRepository(
     private fun extraFor(id: String): ExtraSource? {
         val kind = sourceOf(id)
         if (kind == SourceKind.MangaDex) return null
+        if (kind == SourceKind.Local) return local ?: throw ApiException.Source("Imported files can't be opened here")
         return extras.firstOrNull { it.kind == kind } ?: throw ApiException.Source("${kind.title} is turned off")
     }
 
@@ -309,24 +326,35 @@ class MangaRepository(
         val languages = settings.current.languages
         val ratings = settings.allowedRatings().map { it.api }
         // A title's chapters depend on the chosen languages and ratings, so both are part of the key.
-        val key = "$mangaId|${languages.joinToString(",")}|${ratings.joinToString(",")}"
+        // Hiding a group changes what is listed, so the hidden groups are part of the key too.
+        val blocked = settings.current.blockedGroups.map { it.lowercase() }.sorted()
+        val key = "$mangaId|${languages.joinToString(",")}|${ratings.joinToString(",")}|${blocked.joinToString(",")}"
         extraFor(mangaId)?.let { extra ->
+            if (extra.kind == SourceKind.Local) return extra.chapters(mangaId)
             return chapterCache.getOrLoad(mangaId) { tracked(extra.kind, LIST_TIMEOUT_MS) { extra.chapters(mangaId) } }
         }
-        return chapterCache.getOrLoad(key) {
+        return chapterCache.getOrLoad(key) { withContext(workContext) {
             val all = mutableListOf<Chapter>()
             var offset = 0
             while (offset < MAX_CHAPTERS) {
                 val page = api.mangaFeed(mangaId, offset, languages, ratings)
-                all += page.data.map { it.toDomain(mangaId) }.filter { it.pages > 0 }
+                all += page.data.map { it.toDomain(mangaId) }.filter { it.pages > 0 && !settings.isBlockedGroup(it.group) }
                 offset += page.data.size
                 if (page.data.isEmpty() || offset >= page.total) break
             }
             normalizeChapters(all)
-        }
+        } }
     }
 
-    suspend fun atHome(chapterId: String): AtHomeDto = api.atHome(chapterId)
+    /**
+     * Where to download a MangaDex chapter's pages. The same chapter is asked about by the chapter preview, the reader and
+     * the downloader, and `/at-home/server` is the most tightly limited call there is (40 a minute), so the answer is kept
+     * for a few minutes and shared. [fresh] skips the kept one: a page failed, so the node may have gone bad.
+     */
+    suspend fun atHome(chapterId: String, fresh: Boolean = false): AtHomeDto {
+        if (fresh) return api.atHome(chapterId).also { atHomeCache.put(chapterId, it) }
+        return atHomeCache.getOrLoad(chapterId) { api.atHome(chapterId) }
+    }
 
     /**
      * Recent chapters from the given titles, newest first, each tagged with its manga id.
@@ -357,6 +385,7 @@ class MangaRepository(
                                     tracked(extra.kind, DETAIL_TIMEOUT_MS) { extra.recent(id, perTitle) }
                                 } else {
                                     api.recentFeed(id, languages, ratings, perTitle).data.map { it.toDomain(id) }
+                                        .filterNot { settings.isBlockedGroup(it.group) }
                                 }
                                 recentLock.withLock { recentCache.put(key, fresh) }
                                 Result.success(fresh)
@@ -419,7 +448,10 @@ class MangaRepository(
 
     /** One batched call for any number of titles (the API is built for it; per-title calls get throttled). */
     suspend fun statistics(ids: List<String>): Map<String, MangaStats> {
-        val (dexIds, otherIds) = ids.distinct().partition { sourceOf(it) == SourceKind.MangaDex }
+        val (dexIds, others) = ids.distinct().partition { sourceOf(it) == SourceKind.MangaDex }
+        // Adult-only sources' titles are never sent to AniList: it has no scores for them, and it is a third party.
+        // Imported files are never sent anywhere either: their names are the user's own.
+        val otherIds = others.filterNot { sourceOf(it).noirOnly || sourceOf(it) == SourceKind.Local }
         // Other sources have no scores of their own: borrow AniList's, matched by title.
         val otherStats = if (otherIds.isEmpty()) emptyMap() else {
             val titles = otherIds.mapNotNull { id -> mangaCache.peek(id)?.let { id to it.title } }.toMap()

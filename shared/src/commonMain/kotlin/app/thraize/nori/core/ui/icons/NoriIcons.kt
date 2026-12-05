@@ -43,13 +43,12 @@ object NoriIcons {
             "M10 21 H14",
         )
     }
+    /** A person: head and shoulders. */
     val You by lazy {
         icon(
             "You",
-            "M3 12 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0",
-            "M9 10.2 v0.01",
-            "M15 10.2 v0.01",
-            "M8.5 14 q3.5 3.2 7 0",
+            "M8.4 8 a3.6 3.6 0 1 0 7.2 0 a3.6 3.6 0 1 0 -7.2 0",
+            "M4.6 20 C4.6 16.3 7.9 14 12 14 C16.1 14 19.4 16.3 19.4 20",
         )
     }
     val Flame by lazy {
@@ -204,6 +203,7 @@ object NoriIcons {
         )
     }
     val Check by lazy { icon("Check", "M5 12.5 L10 17.5 L19 7") }
+    val Info by lazy { icon("Info", "M12 3 A9 9 0 1 1 12 21 A9 9 0 1 1 12 3 Z", "M12 11 V16.5", "M12 7.8 V8.2") }
     val ReaderSwipe by lazy {
         icon(
             "ReaderSwipe",

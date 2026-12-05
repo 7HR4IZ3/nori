@@ -5,6 +5,8 @@ import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.Settings
 import app.thraize.nori.data.remote.MangaDexApi
 import app.thraize.nori.core.util.startQuickActionBridge
+import app.thraize.nori.core.util.startLifecycleBridge
+import app.thraize.nori.core.util.startVolumeKeyBridge
 import app.thraize.nori.di.initNoriKoin
 import app.thraize.nori.di.iosModule
 import kotlinx.coroutines.MainScope
@@ -17,6 +19,8 @@ fun MainViewController() = ComposeUIViewController(
     configure = {
         initNoriKoin(iosModule())
         startQuickActionBridge()
+        startVolumeKeyBridge()
+        startLifecycleBridge()
         runSelfCheckIfRequested()
     },
 ) { App() }

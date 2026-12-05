@@ -18,7 +18,19 @@ import kotlin.time.ExperimentalTime
 
 /** Pages and finished chapters for one calendar day. */
 @Serializable
-data class DayReading(val pages: Int = 0, val chapters: Int = 0)
+data class DayReading(val pages: Int = 0, val chapters: Int = 0, val seconds: Int = 0)
+
+/** A story and how many of its chapters were finished (for "most read"). */
+@Serializable
+data class TitleReading(val title: String, val chapters: Int = 0)
+
+/** One calendar year's tallies of what was read: titles, genres and sources, by chapters finished. */
+@Serializable
+data class YearTally(
+    val titles: Map<String, TitleReading> = emptyMap(),
+    val genres: Map<String, Int> = emptyMap(),
+    val sources: Map<String, Int> = emptyMap(),
+)
 
 @Serializable
 data class StatsData(
@@ -26,6 +38,10 @@ data class StatsData(
     val days: Map<String, DayReading> = emptyMap(),
     val totalPages: Int = 0,
     val totalChapters: Int = 0,
+    /** Time spent reading, counted between page turns (a long pause counts as a short one). */
+    val totalSeconds: Long = 0,
+    /** Keyed by year (`2026`). Adult-source titles are never named here. */
+    val years: Map<String, YearTally> = emptyMap(),
 )
 
 /** What the You screen shows, derived from [StatsData] for the last week. */
@@ -49,16 +65,56 @@ class StatsStore(
     private val _data = MutableStateFlow(store.readOrDefault())
     val data: StateFlow<StatsData> = _data.asStateFlow()
 
+    fun reload() { _data.value = store.readOrDefault() }
+
     fun addPage() = record(pages = 1, chapters = 0)
 
     fun addChapter() = record(pages = 0, chapters = 1)
+
+    /** Reading time since the last page turn. */
+    fun addSeconds(seconds: Int) {
+        if (seconds <= 0) return
+        val day = today().toString()
+        _data.update { data ->
+            val current = data.days[day] ?: DayReading()
+            data.copy(
+                days = data.days + (day to current.copy(seconds = current.seconds + seconds)),
+                totalSeconds = data.totalSeconds + seconds,
+            )
+        }
+        save()
+    }
+
+    /** A chapter was finished for the first time: remember which story, genres and source it belonged to. */
+    fun noteChapter(mangaId: String, title: String, source: String, genres: List<String>) {
+        val year = today().year.toString()
+        _data.update { data ->
+            val tally = data.years[year] ?: YearTally()
+            val previous = tally.titles[mangaId]
+            data.copy(
+                years = data.years + (
+                    year to tally.copy(
+                        titles = tally.titles + (mangaId to TitleReading(title, (previous?.chapters ?: 0) + 1)),
+                        genres = genres.fold(tally.genres) { acc, g -> acc + (g to ((acc[g] ?: 0) + 1)) },
+                        sources = tally.sources + (source to ((tally.sources[source] ?: 0) + 1)),
+                    )
+                    ),
+            )
+        }
+        save()
+    }
+
+    private fun save() {
+        val snapshot = _data.value
+        app.scope.launch { store.write(snapshot) }
+    }
 
     private fun record(pages: Int, chapters: Int) {
         val day = today().toString()
         _data.update { data ->
             val current = data.days[day] ?: DayReading()
             // Drop very old days so the file stays tiny forever.
-            val days = (data.days + (day to DayReading(current.pages + pages, current.chapters + chapters)))
+            val days = (data.days + (day to current.copy(pages = current.pages + pages, chapters = current.chapters + chapters)))
                 .entries
                 .sortedByDescending { it.key }
                 .take(KEEP_DAYS)
@@ -69,12 +125,12 @@ class StatsStore(
                 totalChapters = data.totalChapters + chapters,
             )
         }
-        val snapshot = _data.value
-        app.scope.launch { store.write(snapshot) }
+        save()
     }
 
     private companion object {
-        const val KEEP_DAYS = 400
+        /** Enough for this year's recap and last year's. */
+        const val KEEP_DAYS = 800
     }
 }
 

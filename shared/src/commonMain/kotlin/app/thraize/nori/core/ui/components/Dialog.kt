@@ -40,8 +40,8 @@ fun NoriDialog(
                 Text(confirm, style = NoriType.button, color = if (destructive) c.statusCancelled else c.accent)
             }
         },
-        dismissButton = {
+        dismissButton = if (cancel.isBlank()) null else ({
             TextButton(onClick = onDismiss) { Text(cancel, style = NoriType.button, color = c.inkSoft) }
-        },
+        }),
     )
 }

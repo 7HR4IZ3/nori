@@ -12,6 +12,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.KeyEvent
+import app.thraize.nori.core.files.AndroidPlatformFiles
+import app.thraize.nori.core.files.PlatformFiles
+import app.thraize.nori.core.ui.ActivityHolder
+import app.thraize.nori.core.ui.AndroidBiometrics
+import app.thraize.nori.core.ui.Biometrics
+import app.thraize.nori.core.util.AppLifecycle
+import org.koin.mp.KoinPlatform
 import app.thraize.nori.core.util.QuickAction
 import app.thraize.nori.core.util.ReaderKeys
 import app.thraize.nori.core.util.QuickActions
@@ -38,11 +45,31 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        ActivityHolder.activity = this
+        // Pickers and the credential prompt are launchers that must be registered while the activity starts.
+        val koin = KoinPlatform.getKoin()
+        (koin.get<PlatformFiles>() as? AndroidPlatformFiles)?.attach(this)
+        (koin.get<Biometrics>() as? AndroidBiometrics)?.attach(this)
         ReaderKeys.supported = true
         // A restored activity (after the process was killed) still holds the original intent: don't replay it.
         if (savedInstanceState == null) handleQuickAction(intent)
         setContent { App() }
         maybeAskForNotifications()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLifecycle.inForeground.value = true
+    }
+
+    override fun onStop() {
+        AppLifecycle.inForeground.value = false
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (ActivityHolder.activity === this) ActivityHolder.activity = null
+        super.onDestroy()
     }
 
     /** Volume keys turn pages while the reader is open and the setting is on; everywhere else they change the volume. */

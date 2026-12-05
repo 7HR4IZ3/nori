@@ -20,6 +20,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -294,6 +295,7 @@ class NoirTest {
             settings,
             listOf(Stub(SourceKind.Webtoon, "Tower"), Stub(SourceKind.NHentai, "Adult A"), Stub(SourceKind.OmegaScans, "Adult B")),
             scores,
+            workContext = EmptyCoroutineContext,
         )
     }
 

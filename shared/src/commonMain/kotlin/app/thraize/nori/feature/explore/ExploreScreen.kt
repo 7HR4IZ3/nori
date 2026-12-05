@@ -102,6 +102,8 @@ fun ExploreScreen(
     val haptics = rememberHaptics()
 
     LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
+    // A link pasted into the search field resolves to a title: open it.
+    LaunchedEffect(viewModel) { viewModel.openTitle.collect { focusManager.clearFocus(); onOpenManga(it) } }
 
     LaunchedEffect(surpriseSignal) {
         if (surpriseSignal > 0) {

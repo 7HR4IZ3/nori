@@ -39,6 +39,8 @@ class TitlePrefsStore(
     private val _data = MutableStateFlow(store.readOrDefault().byManga)
     val prefs: StateFlow<Map<String, TitlePrefs>> = _data.asStateFlow()
 
+    fun reload() { _data.value = store.readOrDefault().byManga }
+
     fun update(mangaId: String, transform: (TitlePrefs) -> TitlePrefs) {
         _data.update { it + (mangaId to transform(it[mangaId] ?: TitlePrefs())) }
         val snapshot = TitlePrefsData(_data.value)
@@ -128,6 +130,8 @@ class ShelfStore(
 ) {
     private val _data = MutableStateFlow(store.readOrDefault())
     val data: StateFlow<ShelfData> = _data.asStateFlow()
+
+    fun reload() { _data.value = store.readOrDefault() }
 
     fun setShelf(mangaId: String, shelf: Shelf?) {
         _data.update { d -> d.copy(shelves = if (shelf == null) d.shelves - mangaId else d.shelves + (mangaId to shelf)) }

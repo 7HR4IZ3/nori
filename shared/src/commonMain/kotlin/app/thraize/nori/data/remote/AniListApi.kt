@@ -8,6 +8,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -38,6 +39,35 @@ data class AniListPageDto(val media: List<AniListMediaDto> = emptyList())
 
 @Serializable
 data class AniListResponseDto(val data: Map<String, AniListPageDto?>? = null)
+
+@Serializable
+data class AniListCoverDto(val large: String? = null)
+
+/** A title AniList says readers of another one also liked. */
+@Serializable
+data class AniListRecMediaDto(
+    val id: Int,
+    val title: AniListTitleDto = AniListTitleDto(),
+    val coverImage: AniListCoverDto? = null,
+    val averageScore: Int? = null,
+    val format: String? = null,
+    val isAdult: Boolean = false,
+)
+
+@Serializable
+data class AniListRecNodeDto(val rating: Int? = null, val mediaRecommendation: AniListRecMediaDto? = null)
+
+@Serializable
+data class AniListRecNodesDto(val nodes: List<AniListRecNodeDto?> = emptyList())
+
+@Serializable
+data class AniListRecWrapDto(val recommendations: AniListRecNodesDto? = null)
+
+@Serializable
+data class AniListRecDataDto(@SerialName("Media") val media: AniListRecWrapDto? = null)
+
+@Serializable
+data class AniListRecResponseDto(val data: AniListRecDataDto? = null)
 
 /**
  * AniList's public GraphQL API, used read-only and without an account for community scores and
@@ -78,7 +108,35 @@ class AniListApi(
         return titles.indices.map { body.data?.get("p$it")?.media.orEmpty() }
     }
 
+    /** What readers of the AniList entry [mediaId] also liked, best first. */
+    suspend fun recommendations(mediaId: Int): List<AniListRecMediaDto> {
+        val payload = buildJsonObject {
+            put(
+                "query",
+                "query(\$id:Int){ Media(id:\$id, type:MANGA){ recommendations(sort:RATING_DESC, perPage:$REC_COUNT){ " +
+                    "nodes{ rating mediaRecommendation{ id title{ romaji english native } coverImage{ large } averageScore format isAdult } } } } }",
+            )
+            put("variables", buildJsonObject { put("id", mediaId) })
+        }.toString()
+        limiter.acquire()
+        val response = try {
+            http.post("") { setBody(TextContent(payload, ContentType.Application.Json)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException.Network(e)
+        }
+        if (response.status.value == 429) {
+            limiter.penalize(30_000)
+            throw ApiException.Http(429, null)
+        }
+        val body = runCatching { response.body<AniListRecResponseDto>() }.getOrNull()
+            ?: throw ApiException.Http(response.status.value, null)
+        return body.data?.media?.recommendations?.nodes.orEmpty().mapNotNull { it?.mediaRecommendation }
+    }
+
     private companion object {
+        const val REC_COUNT = 14
         const val PER_PAGE = 6
         const val FIELDS = "id title { romaji english native } synonyms format averageScore favourites popularity isAdult"
     }

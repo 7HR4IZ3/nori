@@ -52,6 +52,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         NotificationScheduler.shared.start()
         BackgroundDownloads.shared.start()
+        VolumeKeys.shared.start()
+        NetworkWatcher.shared.start()
+        PrivacyCover.shared.start()
         return true
     }
 

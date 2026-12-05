@@ -2,8 +2,18 @@ package app.thraize.nori.di
 
 import app.thraize.nori.core.media.IosMediaSaver
 import app.thraize.nori.core.media.MediaSaver
+import app.thraize.nori.core.files.IosPlatformFiles
+import app.thraize.nori.core.files.IosPdfPages
+import app.thraize.nori.core.files.PdfPages
+import app.thraize.nori.core.files.PlatformFiles
 import app.thraize.nori.core.ui.AppIconSwitcher
+import app.thraize.nori.core.ui.Biometrics
+import app.thraize.nori.core.ui.IosBiometrics
+import app.thraize.nori.core.ui.IosPrivacyScreen
+import app.thraize.nori.core.ui.PrivacyScreen
 import app.thraize.nori.core.ui.IosAppIconSwitcher
+import app.thraize.nori.core.util.IosNetworkMonitor
+import app.thraize.nori.core.util.NetworkMonitor
 import app.thraize.nori.core.storage.AppDirs
 import kotlinx.cinterop.ExperimentalForeignApi
 import okio.FileSystem
@@ -31,5 +41,10 @@ fun iosModule() = module {
     single<FileSystem> { FileSystem.SYSTEM }
     single<MediaSaver> { IosMediaSaver() }
     single<AppIconSwitcher> { IosAppIconSwitcher() }
+    single<NetworkMonitor> { IosNetworkMonitor() }
+    single<PrivacyScreen> { IosPrivacyScreen() }
+    single<Biometrics> { IosBiometrics() }
+    single<PdfPages> { IosPdfPages() }
+    single<PlatformFiles> { IosPlatformFiles(get<AppDirs>().cache / "picked") }
     single { AppDirs(data = directory(NSApplicationSupportDirectory).toPath(), cache = directory(NSCachesDirectory).toPath()) }
 }

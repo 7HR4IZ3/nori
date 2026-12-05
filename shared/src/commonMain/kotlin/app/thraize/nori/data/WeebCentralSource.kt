@@ -1,5 +1,6 @@
 package app.thraize.nori.data
 
+import app.thraize.nori.core.config.CacheTtl
 import app.thraize.nori.data.pages.PageRequest
 import app.thraize.nori.data.remote.ApiException
 import app.thraize.nori.data.remote.HtmlFetcher
@@ -49,6 +50,7 @@ class WeebCentralSource(
         listCache.clear()
         detailCache.clear()
         chapterCache.clear()
+        html.forget()
     }
 
     override suspend fun popular(limit: Int): List<Manga> = list("", "Popularity", limit)
@@ -64,7 +66,7 @@ class WeebCentralSource(
     override suspend fun manga(id: String): Manga {
         val series = weebCentralSeriesId(id) ?: throw ApiException.Source("Not a WeebCentral title")
         return detailCache.getOrLoad(series) {
-            val page = parseSeriesPage(html.get("$base/series/$series/x")) ?: throw ApiException.Source("WeebCentral has no such title")
+            val page = parseSeriesPage(html.get("$base/series/$series/x", CacheTtl.DETAIL)) ?: throw ApiException.Source("WeebCentral has no such title")
             Manga(
                 id = weebCentralMangaId(series),
                 title = page.name,
@@ -90,7 +92,7 @@ class WeebCentralSource(
         val series = weebCentralSeriesId(mangaId) ?: throw ApiException.Source("Not a WeebCentral title")
         return chapterCache.getOrLoad(series) {
             normalizeChapters(
-                parseChapters(html.get("$base/series/$series/full-chapter-list")).map { link ->
+                parseChapters(html.get("$base/series/$series/full-chapter-list", CacheTtl.CHAPTERS)).map { link ->
                     val number = chapterNumber(link.label)
                     Chapter(
                         id = weebCentralChapterId(link.id),
@@ -114,7 +116,7 @@ class WeebCentralSource(
 
     override suspend fun genrePage(genre: String, page: Int, limit: Int): List<Manga> = try {
         listCache.getOrLoad("g:${genre.lowercase()}:$page") {
-            parseCards(html.get("$base/search/data?${query("", "Popularity", PAGE, page * PAGE)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}"))
+            parseCards(html.get("$base/search/data?${query("", "Popularity", PAGE, page * PAGE)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}", CacheTtl.LIST))
         }.take(limit).map { it.toDomain() }
     } catch (e: ApiException.Http) {
         if (e.status == 400) emptyList() else throw e
@@ -122,7 +124,7 @@ class WeebCentralSource(
 
     override suspend fun byGenre(genre: String, limit: Int): List<Manga> = try {
         listCache.getOrLoad("t:${genre.lowercase()}") {
-            parseCards(html.get("$base/search/data?${query("", "Popularity", 24)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}"))
+            parseCards(html.get("$base/search/data?${query("", "Popularity", 24)}&included_tag=${genre.encodeURLParameter(spaceToPlus = true)}", CacheTtl.LIST))
         }.take(limit).map { it.toDomain() }
     } catch (e: ApiException.Http) {
         // A genre this site doesn't have is answered with a 400 page: that is "none", not "down".
@@ -133,7 +135,7 @@ class WeebCentralSource(
         val tag = manga.tags.firstOrNull()?.name ?: return emptyList()
         val own = weebCentralSeriesId(manga.id)
         return listCache.getOrLoad("t:${tag.lowercase()}") {
-            parseCards(html.get("$base/search/data?${query("", "Popularity", 24)}&included_tag=${tag.encodeURLParameter(spaceToPlus = true)}"))
+            parseCards(html.get("$base/search/data?${query("", "Popularity", 24)}&included_tag=${tag.encodeURLParameter(spaceToPlus = true)}", CacheTtl.LIST))
         }.filter { it.id != own }.take(limit).map { it.toDomain() }
     }
 
@@ -147,12 +149,12 @@ class WeebCentralSource(
     }
 
     private suspend fun list(text: String, sort: String, limit: Int): List<Manga> =
-        listCache.getOrLoad("$sort|${text.lowercase()}") { parseCards(html.get("$base/search/data?${query(text, sort, 32)}")) }
+        listCache.getOrLoad("$sort|${text.lowercase()}") { parseCards(html.get("$base/search/data?${query(text, sort, 32)}", if (text.isEmpty()) CacheTtl.LIST else CacheTtl.SEARCH)) }
             .take(limit).map { it.toDomain() }
 
     private suspend fun pageOf(text: String, sort: String, page: Int, limit: Int): List<Manga> =
         listCache.getOrLoad("$sort|${text.lowercase()}|p$page") {
-            parseCards(html.get("$base/search/data?${query(text, sort, PAGE, page * PAGE)}"))
+            parseCards(html.get("$base/search/data?${query(text, sort, PAGE, page * PAGE)}", if (text.isEmpty()) CacheTtl.LIST else CacheTtl.SEARCH))
         }.take(limit).map { it.toDomain() }
 
     private fun query(text: String, sort: String, limit: Int, offset: Int = 0) =

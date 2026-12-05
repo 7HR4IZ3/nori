@@ -65,6 +65,7 @@ class WebtoonSource(
         searchCache.clear()
         detailCache.clear()
         chapterCache.clear()
+        api.forget()
     }
 
     override suspend fun popular(limit: Int): List<Manga> = ranking("trending").take(limit).map { it.toDomain() }

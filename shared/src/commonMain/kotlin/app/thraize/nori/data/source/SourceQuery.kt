@@ -11,6 +11,7 @@ private val SHORT = mapOf(
     SourceKind.Webtoon to listOf("wt"),
     SourceKind.MangaPill to listOf("pill", "pl"),
     SourceKind.WeebCentral to listOf("weeb", "wc"),
+    SourceKind.Local to emptyList(), // never searched by name: it is not a source you can pick
     SourceKind.NHentai to listOf("nh"),
     SourceKind.OmegaScans to listOf("omega", "om"),
 )
@@ -21,6 +22,7 @@ private val FULL = mapOf(
     SourceKind.Webtoon to listOf("webtoon", "webtoons"),
     SourceKind.MangaPill to listOf("mangapill"),
     SourceKind.WeebCentral to listOf("weebcentral", "weeb central"),
+    SourceKind.Local to emptyList(),
     SourceKind.NHentai to listOf("nhentai"),
     SourceKind.OmegaScans to listOf("omegascans", "omega scans"),
 )

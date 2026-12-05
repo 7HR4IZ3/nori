@@ -1,5 +1,6 @@
 package app.thraize.nori.data
 
+import app.thraize.nori.core.config.CacheTtl
 import app.thraize.nori.core.config.NoriConfig
 import app.thraize.nori.data.pages.PageRequest
 import app.thraize.nori.data.remote.ApiException
@@ -66,13 +67,14 @@ class NHentaiSource(
     override fun forget() {
         listCache.clear()
         galleryCache.clear()
+        http.forget()
     }
 
     override suspend fun popular(limit: Int): List<Manga> =
-        cards(listCache.getOrLoad("popular") { parsePopular(http.get("$base/galleries/popular")) }, limit)
+        cards(listCache.getOrLoad("popular") { parsePopular(http.get("$base/galleries/popular", CacheTtl.LIST)) }, limit)
 
     override suspend fun latest(limit: Int): List<Manga> =
-        cards(listCache.getOrLoad("latest") { parseList(http.get("$base/galleries?per_page=${PAGE.coerceAtLeast(limit)}")) }, limit)
+        cards(listCache.getOrLoad("latest") { parseList(http.get("$base/galleries?per_page=${PAGE.coerceAtLeast(limit)}", CacheTtl.LIST)) }, limit)
 
     override suspend fun search(query: String, limit: Int): List<Manga> {
         val q = query.trim()
@@ -98,20 +100,20 @@ class NHentaiSource(
         if (page == 0) return popular(limit)
         // After "popular right now": the most popular English galleries, as far down as you care to scroll.
         val items = listCache.getOrLoad("popular:$page") {
-            parseList(http.get("$base/galleries/tagged?tag_id=$ENGLISH_TAG&sort=popular&page=$page&per_page=$PAGE"))
+            parseList(http.get("$base/galleries/tagged?tag_id=$ENGLISH_TAG&sort=popular&page=$page&per_page=$PAGE", CacheTtl.LIST))
         }
         return cards(items, limit)
     }
 
     override suspend fun latestPage(page: Int, limit: Int): List<Manga> =
-        cards(listCache.getOrLoad("latest:$page") { parseList(http.get("$base/galleries?page=${page + 1}&per_page=$PAGE")) }, limit)
+        cards(listCache.getOrLoad("latest:$page") { parseList(http.get("$base/galleries?page=${page + 1}&per_page=$PAGE", CacheTtl.LIST)) }, limit)
 
     override suspend fun genrePage(genre: String, page: Int, limit: Int): List<Manga> =
         cards(searchList("tag:\"${genre.trim().lowercase()}\"", page + 1), limit)
 
     override suspend fun similar(manga: Manga, limit: Int): List<Manga> {
         val id = nHentaiGalleryId(manga.id) ?: return emptyList()
-        val related = listCache.getOrLoad("related:$id") { parseList(http.get("$base/galleries/$id/related")) }
+        val related = listCache.getOrLoad("related:$id") { parseList(http.get("$base/galleries/$id/related", CacheTtl.LIST)) }
         return cards(related, limit)
     }
 
@@ -147,13 +149,13 @@ class NHentaiSource(
 
     private suspend fun gallery(id: String): NhGallery {
         val gid = nHentaiGalleryId(id) ?: throw ApiException.Source("Not an nhentai gallery")
-        val gallery = galleryCache.getOrLoad(gid) { parseGallery(http.get("$base/galleries/$gid")) }
+        val gallery = galleryCache.getOrLoad(gid) { parseGallery(http.get("$base/galleries/$gid", CacheTtl.DETAIL)) }
         if (gallery.isBlocked()) throw ApiException.Source("This gallery is not available in Nori")
         return gallery
     }
 
     private suspend fun cdn(): NhCdn = try {
-        cdnCache.getOrLoad(Unit) { parseCdn(http.get("$base/cdn")) }
+        cdnCache.getOrLoad(Unit) { parseCdn(http.get("$base/cdn", CacheTtl.DICTIONARY)) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -162,7 +164,7 @@ class NHentaiSource(
 
     private suspend fun searchList(query: String, page: Int = 1): List<NhListItem> =
         listCache.getOrLoad("q:$page:${query.lowercase()}") {
-            parseList(http.get("$base/search?query=${"$query $BlockedSearchTerms".encodeURLParameter(spaceToPlus = true)}&sort=popular&page=$page"))
+            parseList(http.get("$base/search?query=${"$query $BlockedSearchTerms".encodeURLParameter(spaceToPlus = true)}&sort=popular&page=$page", CacheTtl.SEARCH))
         }
 
     private suspend fun cards(items: List<NhListItem>, limit: Int): List<Manga> {

@@ -32,6 +32,9 @@ class ProgressStore(
     private val _data = MutableStateFlow(store.readOrDefault().byManga)
     val progress: StateFlow<Map<String, MangaProgress>> = _data.asStateFlow()
 
+    /** Read everything from disk again (after a restore). */
+    fun reload() { _data.value = store.readOrDefault().byManga }
+
     fun record(mangaId: String, chapterId: String, chapterLabel: String, page: Int, finished: Boolean) {
         val old = _data.value[mangaId]
         // Count a page only when it actually changed: the reader reports on every layout pass too.
@@ -94,7 +97,16 @@ class LibraryStore(
     private val _items = MutableStateFlow(store.readOrDefault().items)
     val items: StateFlow<List<Manga>> = _items.asStateFlow()
 
+    /** Read everything from disk again (after a restore). */
+    fun reload() { _items.value = store.readOrDefault().items }
+
     fun contains(id: String): Boolean = _items.value.any { it.id == id }
+
+    /** Puts [manga] in the library unless it is already there. */
+    fun add(manga: Manga) {
+        if (contains(manga.id)) return
+        toggle(manga)
+    }
 
     fun toggle(manga: Manga) {
         _items.update { list ->
@@ -128,6 +140,8 @@ class BookmarkStore(
 ) {
     private val _items = MutableStateFlow(store.readOrDefault().items)
     val items: StateFlow<List<Bookmark>> = _items.asStateFlow()
+
+    fun reload() { _items.value = store.readOrDefault().items }
 
     fun isBookmarked(chapterId: String, page: Int): Boolean =
         _items.value.any { it.chapterId == chapterId && it.page == page }

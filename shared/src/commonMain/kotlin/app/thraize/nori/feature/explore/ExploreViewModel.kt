@@ -21,11 +21,17 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import app.thraize.nori.data.source.titleIdFromLink
+import app.thraize.nori.domain.sourceOf
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
@@ -85,9 +91,10 @@ class ExploreViewModel(
         reload()
         // Search as you type, without hammering the API on every keystroke.
         viewModelScope.launch {
-            query.drop(1).debounce(450).distinctUntilChanged().collectLatest {
+            // A letter or two is not a search yet: wait for a real word before asking every source, then wait out the typing.
+            query.drop(1).debounce(600).filter { it.isEmpty() || it.length >= 2 }.distinctUntilChanged().collectLatest {
                 // A search the reader paused on is worth remembering; one that was typed through is not.
-                if (it.isNotEmpty()) searchHistory.add(it)
+                if (it.isNotEmpty() && !(settings.current.noir && settings.current.noirIncognito)) searchHistory.add(it)
                 reload()
             }
         }
@@ -115,7 +122,30 @@ class ExploreViewModel(
         }
     }
 
+    private val _openTitle = MutableSharedFlow<Manga>(extraBufferCapacity = 1)
+
+    /** A pasted link to a title: the title it resolved to, ready to open. */
+    val openTitle: SharedFlow<Manga> = _openTitle.asSharedFlow()
+
     fun setQuery(raw: String) {
+        // A pasted link to a title on one of the sites opens that title, instead of being searched for.
+        val linked = titleIdFromLink(raw)?.takeIf { sourceOf(it) in repository.sourceKinds }
+        if (linked != null) {
+            _state.update { it.copy(query = raw) }
+            viewModelScope.launch {
+                val title = try {
+                    repository.manga(linked)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } ?: return@launch // not found (or its source is down): leave the text there to edit
+                query.value = ""
+                _state.update { it.copy(query = "") }
+                _openTitle.emit(title)
+            }
+            return
+        }
         // A source name typed at the front ("webtoon tower", "@weeb berserk", "pill: berserk") becomes the scope chip.
         // A source that is turned off can't become the scope; its name is just part of the search text.
         val typed = extractSourceToken(raw)?.takeIf { it.kind in repository.sourceKinds }

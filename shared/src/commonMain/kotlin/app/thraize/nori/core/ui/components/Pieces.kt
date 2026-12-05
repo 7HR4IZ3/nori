@@ -37,6 +37,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.LocalTitleMenu
+import app.thraize.nori.core.ui.rememberHaptics
 import app.thraize.nori.core.ui.icons.NoriIcons
 import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.NoriType
@@ -66,6 +68,7 @@ private fun SourceKind.mark(): SourceMark = when (this) {
     SourceKind.Webtoon -> SourceMark(Color(0xFF14A557), "W")
     SourceKind.MangaPill -> SourceMark(Color(0xFF8A5CF5), "P")
     SourceKind.WeebCentral -> SourceMark(Color(0xFF2F7DF6), "C")
+    SourceKind.Local -> SourceMark(Color(0xFF5B6472), "F")
     SourceKind.NHentai -> SourceMark(Color(0xFFED2553), "N")
     SourceKind.OmegaScans -> SourceMark(Color(0xFF1F1F27), "Ω")
 }
@@ -122,7 +125,11 @@ fun MangaCard(
 ) {
     val c = Nori.colors
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)) {
+    // Holding a title opens the shared title menu, unless the caller wants the hold for something else.
+    val menu = LocalTitleMenu.current
+    val haptics = rememberHaptics()
+    val onHold = onLongClick ?: menu?.let { m -> { haptics.soft(); m.show(manga) } }
+    Column(modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onHold)) {
         Box(
             Modifier
                 .fillMaxWidth()

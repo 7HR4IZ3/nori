@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.thraize.nori.core.media.MediaSaver
 import app.thraize.nori.data.Bookmark
+import app.thraize.nori.core.util.NetworkMonitor
 import app.thraize.nori.data.BookmarkStore
 import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.downloads.DownloadState
@@ -11,6 +12,9 @@ import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.data.TitlePrefsStore
 import app.thraize.nori.data.withTitlePrefs
 import app.thraize.nori.data.ReaderMode
+import app.thraize.nori.data.chaptersAfter
+import app.thraize.nori.data.shouldDownloadAhead
+import app.thraize.nori.data.StatsStore
 import app.thraize.nori.data.chapterBase
 import app.thraize.nori.data.Settings
 import app.thraize.nori.data.SettingsData
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.domain.source
+import app.thraize.nori.domain.sourceOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +45,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okio.FileSystem
+import kotlin.time.TimeSource
+import kotlin.time.TimeMark
 
 sealed interface PageState {
     data object Loading : PageState
@@ -112,6 +119,8 @@ class ReaderViewModel(
     private val bookmarks: BookmarkStore,
     private val mediaSaver: MediaSaver,
     private val titlePrefs: TitlePrefsStore,
+    private val network: NetworkMonitor,
+    private val stats: StatsStore,
 ) : ViewModel() {
 
     private val core = MutableStateFlow(ReaderUi())
@@ -159,6 +168,12 @@ class ReaderViewModel(
     private class Built(val seg: Seg, val pages: List<PageState>, val sizes: Map<Int, ImageSize>)
 
     private val segs = mutableListOf<Seg>()
+
+    /** Chapters finished in this reader, for "delete after reading" when it is left. */
+    private val finishedHere = mutableSetOf<String>()
+
+    /** Chapters whose "download ahead" has already been queued, so it happens once each. */
+    private val aheadFor = mutableSetOf<String>()
 
     /** Every chapter of the title, oldest first. */
     private var ascending: List<Chapter> = emptyList()
@@ -268,13 +283,20 @@ class ReaderViewModel(
         val page = index.coerceIn(0, total - 1)
         val seg = segs.lastOrNull { it.start <= page } ?: return
         val local = page - seg.start
-        progress.record(
-            mangaId = mangaId,
-            chapterId = seg.chapterId,
-            chapterLabel = seg.chapter?.label ?: "Chapter",
-            page = local,
-            finished = local >= seg.count - 1,
-        )
+        // Incognito (Noir): reading an adult-source title leaves no progress, history or stats behind.
+        if (!settings.isIncognito(mangaId)) {
+            val finishedNow = local >= seg.count - 1 && seg.chapterId !in progress.progress.value[mangaId]?.readChapterIds.orEmpty()
+            progress.record(
+                mangaId = mangaId,
+                chapterId = seg.chapterId,
+                chapterLabel = seg.chapter?.label ?: "Chapter",
+                page = local,
+                finished = local >= seg.count - 1,
+            )
+            countReading(finishedNow)
+        }
+        if (local >= seg.count - 1) finishedHere += seg.chapterId
+        downloadAhead(seg, local)
         // Reading on into the next chapter: the title bar and the previous / next buttons follow what is on screen.
         val here = seg.chapter
         if (here != null && ui.chapter?.id != here.id) {
@@ -282,6 +304,59 @@ class ReaderViewModel(
         }
         for (i in (page - 1)..(page + PREFETCH_AHEAD)) schedule(i)
         maybeAppendNext(page)
+    }
+
+    private var lastTurn: TimeMark? = null
+
+    /**
+     * Stats: time since the last page turn (a long pause counts as a short one, so leaving the reader open does not add up
+     * to hours), and, the first time a chapter is finished, which story, genres and source it was. Adult-source titles
+     * add to the totals but are never named.
+     */
+    private fun countReading(finishedChapter: Boolean) {
+        lastTurn?.let { stats.addSeconds(minOf(it.elapsedNow().inWholeSeconds, MAX_PAUSE_SECONDS).toInt()) }
+        lastTurn = TimeSource.Monotonic.markNow()
+        val title = manga ?: return
+        if (finishedChapter && !title.source.noirOnly) {
+            stats.noteChapter(
+                mangaId, title.title, title.source.title,
+                title.tags.filter { it.group.equals("genre", ignoreCase = true) }.map { it.name },
+            )
+        }
+    }
+
+    /**
+     * "Download ahead": once you are halfway through a chapter, the next few are saved to the device (once per chapter,
+     * and only on a connection that is not metered when that is what was asked for).
+     */
+    private fun downloadAhead(seg: Seg, localPage: Int) {
+        val s = settings.current
+        if (s.downloadAhead <= 0) return // the common case: skip even asking the network monitor
+        val go = shouldDownloadAhead(
+            count = s.downloadAhead,
+            wifiOnly = s.downloadAheadWifiOnly,
+            metered = network.isMetered(),
+            localPage = localPage,
+            pagesInChapter = seg.count,
+            alreadyQueued = seg.chapterId in aheadFor,
+        )
+        val title = manga ?: return
+        if (!go) return
+        aheadFor += seg.chapterId
+        val next = chaptersAfter(ascending, seg.chapterId, s.downloadAhead)
+        if (next.isNotEmpty()) downloads.enqueue(title, next)
+    }
+
+    /**
+     * Leaving the reader: with "delete after reading", the saved chapters finished here are removed. It waits until now
+     * so the pages on screen are never pulled out from under the reader.
+     */
+    fun onLeave() {
+        // An imported file is the only copy there is: it is never cleared away after reading.
+        if (!settings.current.deleteAfterRead || finishedHere.isEmpty() || sourceOf(mangaId) == SourceKind.Local) return
+        val saved = finishedHere.filter { downloads.stateOf(mangaId, it)?.state == DownloadState.Done }.toSet()
+        if (saved.isNotEmpty()) downloads.remove(mangaId, saved)
+        finishedHere.removeAll(saved)
     }
 
     /** Continuous reading: the next chapter's pages follow the last page, once the reader gets near the end. */
@@ -502,6 +577,9 @@ class ReaderViewModel(
     private companion object {
         const val PARALLEL_FETCHES = 3
         const val PREFETCH_AHEAD = 5
+
+        /** A pause longer than this between page turns is counted as this long. */
+        const val MAX_PAUSE_SECONDS = 90L
 
         /** Continuous reading starts loading the next chapter when this few pages are left. */
         const val APPEND_AHEAD = 6

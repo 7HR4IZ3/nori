@@ -33,6 +33,7 @@ fun MangaDto.toDomain(): Manga {
         description = a.description.localized().orEmpty(),
         coverFile = relationships.firstOrNull { it.type == "cover_art" }.let { it?.attributes.string("fileName") },
         authors = relationships.filter { it.type == "author" }.mapNotNull { it.attributes.string("name") }.distinct(),
+        authorIds = relationships.filter { it.type == "author" }.map { it.id }.distinct(),
         status = when (a.status) {
             "ongoing" -> MangaStatus.Ongoing
             "completed" -> MangaStatus.Completed

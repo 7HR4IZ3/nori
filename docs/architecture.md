@@ -28,6 +28,8 @@ app/thraize/nori/
     source/           ExtraSource interface, SourceHealth, SourceQuery (scoping)
     pages/            ChapterSession, PageFetcher, ReaderCache, ImageSizes
     downloads/        DownloadManager (saved chapters)
+    LocalSource, LocalImporter   imported CBZ / ZIP / PDF files, kept as saved chapters under an `lc-` id
+    BackupManager     one-file export and restore of the local documents
     *Store.kt         local persistence (library, progress, settings, …)
   feature/            home, explore, genre, detail, library, updates, downloads, reader, you
   core/               config, network, storage, nav, image, media, util, ui (theme, components, icons)
@@ -55,6 +57,11 @@ Anything platform specific sits behind an `expect`/`actual` or a Koin-provided i
 | Save to photos | `MediaSaver` | `AndroidMediaSaver` | `IosMediaSaver` |
 | Quick actions | `QuickActions` | app shortcuts | `QuickActionBridge`, Shortcuts |
 | Background downloads | `DownloadManager` | `DownloadWorker` foreground service | `DownloadsBridge` + BGTasks |
+| Files in and out | `PlatformFiles` | document picker, share | `UIDocumentPicker`, share sheet |
+| PDF to pages | `PdfPages` | `PdfRenderer` | PDFKit |
+| Wi-Fi vs mobile data | `NetworkMonitor` | `ConnectivityManager` | `NWPathMonitor` (Swift) |
+| Keep screen on | `KeepScreenOn` | window flag | idle timer |
+| App-switcher cover, app lock | `PrivacyScreen`, `Biometrics` | `FLAG_SECURE`, device credential | cover view, Face ID |
 
 ## Dependency injection
 

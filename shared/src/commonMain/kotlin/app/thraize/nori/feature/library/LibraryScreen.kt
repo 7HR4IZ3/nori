@@ -1,6 +1,14 @@
 package app.thraize.nori.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import app.thraize.nori.data.LibrarySort
+import app.thraize.nori.core.ui.components.SourceMenuRow
+import app.thraize.nori.core.ui.components.SourceMenu
+import app.thraize.nori.core.ui.components.RoundIconButton
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -25,6 +33,7 @@ import app.thraize.nori.core.ui.components.NoriSheet
 import app.thraize.nori.core.ui.components.OptionLabel
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.data.Shelf
+import app.thraize.nori.feature.files.rememberImportPicker
 import app.thraize.nori.data.ShelfData
 import app.thraize.nori.data.ShelfStore
 import app.thraize.nori.data.UnreadTracker
@@ -95,6 +104,7 @@ fun LibraryScreen(
     onOpenBookmark: (Bookmark) -> Unit = {},
 ) {
     val settingsData by settings.data.collectAsState()
+    val importFile = rememberImportPicker()
     val savedItems by library.items.collectAsState()
     val savedBookmarks by bookmarkStore.items.collectAsState()
     // Titles of adult-only sources stay out of sight unless Noir mode is on.
@@ -106,9 +116,6 @@ fun LibraryScreen(
     val c = Nori.colors
 
     var filter by remember { mutableStateOf<LibraryFilter>(LibraryFilter.All) }
-    var organizing by remember { mutableStateOf<Manga?>(null) }
-    // The dock sits where the organise sheet's buttons are: tuck it away while the sheet is open.
-    HideDockWhile(organizing != null)
 
     // Chapter lists for the badges load in the background, two at a time; the shelf shows at once.
     LaunchedEffect(items.map { it.id }) { unread.refresh(items) }
@@ -120,7 +127,15 @@ fun LibraryScreen(
             is LibraryFilter.InList -> f.name in shelfData.lists[m.id].orEmpty()
         }
     }
-    val sorted = visible.sortedByDescending { progress[it.id]?.sequence ?: -1L }
+    val sorted = when (settingsData.librarySort) {
+        LibrarySort.LastRead -> visible.sortedByDescending { progress[it.id]?.sequence ?: -1L }
+        // The store keeps newest additions first.
+        LibrarySort.Added -> visible
+        LibrarySort.Title -> visible.sortedBy { it.title.lowercase() }
+        // Most unread first; titles whose chapter list has not loaded yet go last.
+        LibrarySort.Unread -> visible.sortedByDescending { unreadCount(chapterIds[it.id], progress[it.id]?.readChapterIds.orEmpty()) ?: -1 }
+    }
+    var showSort by remember { mutableStateOf(false) }
     // A filter whose last title was removed would leave an empty screen: fall back to everything.
     LaunchedEffect(items.size, shelfData) {
         val f = filter
@@ -136,7 +151,15 @@ fun LibraryScreen(
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Text("Library", style = NoriType.screenTitle, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Library", style = NoriType.screenTitle, color = c.ink, modifier = Modifier.weight(1f))
+                if (items.size > 1) {
+                    RoundIconButton(NoriIcons.Sort, "Sort: ${settingsData.librarySort.label}", onClick = { showSort = !showSort })
+                }
+            }
             if (items.isEmpty() && bookmarks.isEmpty()) {
                 EmptyState(
                     icon = NoriIcons.Bookmark,
@@ -144,6 +167,7 @@ fun LibraryScreen(
                     hint = "Tap the bookmark on any story to keep it here, or on a page while reading.",
                     tint = c.pastels[4],
                     modifier = Modifier.padding(top = 60.dp),
+                    action = { PillButton(onClick = importFile, text = "Import a CBZ or PDF", filled = false) },
                 )
                 return@Column
             }
@@ -201,43 +225,32 @@ fun LibraryScreen(
                             onClick = { onOpenManga(manga) },
                             subtitle = progress[manga.id]?.lastChapterLabel,
                             unread = unreadCount(chapterIds[manga.id], progress[manga.id]?.readChapterIds.orEmpty()) ?: 0,
-                            onLongClick = { organizing = manga },
                         )
                     }
                 }
             }
         }
 
-        AnimatedVisibility(organizing != null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(showSort, enter = fadeIn(), exit = fadeOut()) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { organizing = null },
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showSort = false },
             )
         }
         AnimatedVisibility(
-            organizing != null,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+            showSort,
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 24.dp),
+            enter = fadeIn() + scaleIn(transformOrigin = TransformOrigin(1f, 0f), initialScale = 0.9f),
+            exit = fadeOut(),
         ) {
-            val target = organizing
-            if (target != null) {
-                NoriSheet(
-                    onDismiss = { organizing = null },
-                    footer = {
-                        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton(
-                                onClick = { library.toggle(target); organizing = null },
-                                text = "Remove from library",
-                                icon = NoriIcons.Trash,
-                                filled = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                            PillButton(onClick = { organizing = null }, text = "Done", modifier = Modifier.weight(1f))
-                        }
-                    },
-                ) {
-                    OrganizePanel(target, shelfData, shelves)
+            SourceMenu(label = "Sort by") {
+                LibrarySort.entries.forEach { sort ->
+                    SourceMenuRow(
+                        label = sort.label,
+                        selected = sort == settingsData.librarySort,
+                        onClick = { settings.update { it.copy(librarySort = sort) }; showSort = false },
+                    ) { Icon(NoriIcons.Sort, null, tint = c.ink, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -258,60 +271,6 @@ private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
     )
-}
-
-/** Shelf choice (one of three, or none) and the reader's own lists (any number) for one title, plus making a new list. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OrganizePanel(manga: Manga, data: ShelfData, shelves: ShelfStore) {
-    val c = Nori.colors
-    var newList by remember { mutableStateOf("") }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(manga.title, style = NoriType.sectionTitle, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Column {
-            OptionLabel("Shelf")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                val current = data.shelves[manga.id]
-                Shelf.entries.forEach { shelf ->
-                    FilterChip(shelf.label, current == shelf) { shelves.setShelf(manga.id, if (current == shelf) null else shelf) }
-                }
-            }
-        }
-        Column {
-            OptionLabel("Lists")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                data.listNames.forEach { name ->
-                    FilterChip(name, name in data.lists[manga.id].orEmpty()) { shelves.toggleInList(manga.id, name) }
-                }
-                if (data.listNames.isEmpty()) Text("No lists yet", style = NoriType.small, color = c.inkSoft)
-            }
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    Modifier.weight(1f).height(44.dp).clip(CircleShape).background(c.canvas).padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (newList.isEmpty()) Text("New list", style = NoriType.caption, color = c.inkSoft)
-                    BasicTextField(
-                        value = newList,
-                        onValueChange = { newList = it.take(24) },
-                        singleLine = true,
-                        textStyle = NoriType.caption.copy(color = c.ink),
-                        cursorBrush = SolidColor(c.accent),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                PillButton(
-                    onClick = {
-                        shelves.createList(newList)
-                        if (newList.isNotBlank()) shelves.toggleInList(manga.id, newList.trim())
-                        newList = ""
-                    },
-                    text = "Add",
-                    enabled = newList.isNotBlank(),
-                )
-            }
-        }
-    }
 }
 
 @Composable

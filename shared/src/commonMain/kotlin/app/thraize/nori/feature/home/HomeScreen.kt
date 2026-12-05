@@ -85,6 +85,9 @@ import app.thraize.nori.domain.source
 import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.data.downloads.DownloadManager
 import app.thraize.nori.data.downloads.DownloadState
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.thraize.nori.core.nav.BrowseSpec
+import app.thraize.nori.core.util.timeAgo
 import app.thraize.nori.data.Settings
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -104,6 +107,10 @@ fun HomeScreen(
     onContinue: (mangaId: String, chapterId: String) -> Unit = { _, _ -> },
     /** The arrow at the end of a row's title: open that row as a page. */
     onOpenRail: (Rail) -> Unit = {},
+    /** A source or genre chip: open that list. */
+    onOpenBrowse: (BrowseSpec) -> Unit = {},
+    /** The arrow on "New chapters for you": the Updates tab. */
+    onOpenUpdates: () -> Unit = {},
     progressStore: ProgressStore = koinInject(),
     downloads: DownloadManager = koinInject(),
 ) {
@@ -120,7 +127,7 @@ fun HomeScreen(
     val stuck by remember { derivedStateOf { listState.canScrollBackward } }
 
     PullToRefresh(
-        refreshing = state.loading && (state.hero.isNotEmpty() || state.rails.isNotEmpty()),
+        refreshing = state.loading && (state.hero.isNotEmpty() || state.sections.isNotEmpty()),
         onRefresh = viewModel::refresh,
         modifier = modifier.fillMaxSize(),
         indicatorTop = 84.dp,
@@ -144,11 +151,20 @@ fun HomeScreen(
             item(key = "offline") { OfflineStrip(offline, onRetry = viewModel::retry) }
         }
         when {
-            state.hero.isNotEmpty() || state.rails.isNotEmpty() -> {
+            state.hero.isNotEmpty() || state.sections.isNotEmpty() -> {
                 if (state.hero.isNotEmpty()) {
                     item(key = "hero") { HeroCarousel(state.hero, state.stats, onOpenManga) }
                 }
-                items(state.rails, key = { it.id }) { rail -> RailRow(rail, state.stats, onOpenManga, onMore = { onOpenRail(rail) }) }
+                items(state.sections, key = { it.id }) { section ->
+                    when (section) {
+                        is RailSection -> RailRow(section.rail, state.stats, onOpenManga, onMore = { onOpenRail(section.rail) })
+                        is NewChaptersSection -> NewChaptersRow(section.items, onContinue, onMore = onOpenUpdates)
+                        is ChipsSection -> ChipStrip(section) { chip ->
+                            chip.source?.let { onOpenBrowse(BrowseSpec.Source(it)) }
+                                ?: chip.tag?.let { onOpenBrowse(BrowseSpec.Tag(it.name, it.id)) }
+                        }
+                    }
+                }
             }
             state.error -> item(key = "error") {
                 EmptyState(
@@ -506,48 +522,110 @@ private fun PagerDots(pager: PagerState) {
 
 // region Rails
 
+/** The heading of a Home section: a tinted icon, its name, and (when there is more to see) an arrow that opens it. */
 @Composable
-private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) -> Unit, onMore: () -> Unit) {
+private fun SectionHeader(id: String, icon: ImageVector, label: String, onMore: (() -> Unit)? = null) {
     val c = Nori.colors
-    val tint = c.pastels[(rail.id.hashCode() and 0x7fffffff) % c.pastels.size]
-    Column(Modifier.padding(top = 22.dp)) {
-        Row(
-            Modifier.padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val tint = c.pastels[(id.hashCode() and 0x7fffffff) % c.pastels.size]
+    Row(
+        Modifier.padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(tint),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(tint),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(rail.icon, null, tint = c.ink, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                rail.label,
-                style = NoriType.sectionTitle,
-                color = c.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            // See the whole row on its own page.
+            Icon(icon, null, tint = c.ink, modifier = Modifier.size(20.dp))
+        }
+        Text(
+            label,
+            style = NoriType.sectionTitle,
+            color = c.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (onMore != null) {
+            // See the whole section on its own page.
             Box(
                 Modifier
                     .size(34.dp)
                     .clip(CircleShape)
                     .background(c.accentSoft)
-                    .clickable(role = Role.Button, onClickLabel = "See all ${rail.label}", onClick = onMore),
+                    .clickable(role = Role.Button, onClickLabel = "See all $label", onClick = onMore),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(NoriIcons.ChevronRight, "See all", tint = c.ink, modifier = Modifier.size(18.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) -> Unit, onMore: () -> Unit) {
+    Column(Modifier.padding(top = 22.dp)) {
+        SectionHeader(rail.id, rail.icon, rail.label, onMore)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(rail.items, key = { it.id }) { manga ->
                 MangaCard(manga, stats[manga.id], onClick = { onOpen(manga) }, modifier = Modifier.width(128.dp))
+            }
+        }
+    }
+}
+
+/** Stories you keep that have chapters you have not seen: tap one to read its newest. The arrow opens the Updates tab. */
+@Composable
+private fun NewChaptersRow(items: List<NewChapter>, onRead: (mangaId: String, chapterId: String) -> Unit, onMore: () -> Unit) {
+    Column(Modifier.padding(top = 22.dp)) {
+        SectionHeader("newchapters", NoriIcons.Updates, "New chapters for you", onMore)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(items, key = { it.manga.id }) { item ->
+                MangaCard(
+                    manga = item.manga,
+                    stats = null,
+                    onClick = { onRead(item.manga.id, item.chapter.id) },
+                    modifier = Modifier.width(128.dp),
+                    // "Ch. 12 · 3h", with a count on the cover when several are new.
+                    subtitle = listOfNotNull(item.chapter.label, timeAgo(item.chapter.publishedAt)).joinToString(" · "),
+                    unread = item.count,
+                )
+            }
+        }
+    }
+}
+
+/** Sources or genres as a strip of chips: better picked than scrolled through as rows. */
+@Composable
+private fun ChipStrip(section: ChipsSection, onTap: (HomeChip) -> Unit) {
+    val c = Nori.colors
+    Column(Modifier.padding(top = 22.dp)) {
+        SectionHeader(section.id, section.icon, section.label)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(section.chips, key = { it.key }) { chip ->
+                val shape = CircleShape
+                Row(
+                    Modifier
+                        .clip(shape)
+                        .background(c.surface)
+                        .border(1.dp, c.hairline, shape)
+                        .clickable(role = Role.Button) { onTap(chip) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    chip.source?.let { SourceIcon(it, size = 18.dp, ring = false) }
+                    Text(chip.label, style = NoriType.chip, color = c.ink, maxLines = 1)
+                }
             }
         }
     }
