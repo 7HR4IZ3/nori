@@ -177,7 +177,7 @@ fun BrowseScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     items(ui.items, key = { it.id }) { manga ->
-                        MangaCard(manga, ui.stats[manga.id], onClick = { onOpenManga(manga) })
+                        MangaCard(manga, ui.stats[manga.id], modifier = Modifier.animateItem(), onClick = { onOpenManga(manga) })
                     }
                     if (ui.loadingMore) {
                         item(span = { GridItemSpan(maxLineSpan) }) {

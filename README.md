@@ -155,6 +155,7 @@ Nori is a reader client. It hosts no content. It does not bypass paywalls, DRM o
 - MangaDex groups can be hidden from a chapter's long-press menu, and shown again in **You**.
 - **Credit and support creators.** Nori shows "Powered by MangaDex", the scanlation group on every chapter, and AniList attribution.
 - MangaPill and WeebCentral serve unlicensed copies of licensed series. If you distribute a build, remove or disable them. Check MANGA Plus's terms before enabling it in a public release.
+- The panel detector behind **Panels** mode ([leoxs22/manga-panel-detector-yolo26n](https://huggingface.co/leoxs22/manga-panel-detector-yolo26n)) is AGPL-3.0 and was trained on Manga109-s (non-commercial terms). Check both before distributing a build. See [docs/reader.md](docs/reader.md#finding-panels).
 
 ## Contributing
 

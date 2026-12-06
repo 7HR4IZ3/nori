@@ -316,7 +316,7 @@ fun ExploreScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(ui.items, key = { it.id }) { manga ->
-                    MangaCard(manga, ui.stats[manga.id], onClick = {
+                    MangaCard(manga, ui.stats[manga.id], modifier = Modifier.animateItem(), onClick = {
                         focusManager.clearFocus()
                         onOpenManga(manga)
                     })

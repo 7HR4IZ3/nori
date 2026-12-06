@@ -38,14 +38,18 @@ import kotlin.math.roundToInt
 /**
  * Bottom sheet: grab handle, full width, swipe the handle down (or tap outside) to close.
  *
- * It never grows taller than 92% of the screen and its [content] scrolls inside that, so it stays
- * usable in landscape where a phone is barely 360dp tall. A [footer] (e.g. an Apply button) stays
- * pinned below the scrolling part.
+ * It never grows taller than [maxHeightFraction] of the screen (92% by default) and its [content] scrolls inside
+ * that, so it stays usable in landscape where a phone is barely 360dp tall. A [header] stays pinned above the
+ * scrolling part and a [footer] (e.g. an Apply button) below it.
  */
 @Composable
 fun NoriSheet(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Share of the screen height the sheet may use; the content scrolls inside it. */
+    maxHeightFraction: Float = 0.92f,
+    /** Pinned above the scrolling part (tabs, a summary), so it stays put while the content moves. */
+    header: (@Composable ColumnScope.() -> Unit)? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -56,7 +60,8 @@ fun NoriSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxHeight * 0.92f)
+                // A short sheet still gets room to be useful in landscape, where the screen is barely 360dp tall.
+                .heightIn(max = maxOf(maxHeight * maxHeightFraction, minOf(maxHeight * 0.92f, 320.dp)))
                 .offset { IntOffset(0, drag.roundToInt()) }
                 .shadow(24.dp, shape, ambientColor = Color.Transparent, spotColor = c.ink.copy(alpha = 0.25f))
                 .clip(shape)
@@ -92,6 +97,7 @@ fun NoriSheet(
                         .background(c.inkSoft.copy(alpha = 0.3f)),
                 )
             }
+            header?.invoke(this)
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 content = content,

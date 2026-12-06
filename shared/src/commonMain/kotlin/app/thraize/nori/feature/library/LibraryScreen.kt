@@ -222,6 +222,7 @@ fun LibraryScreen(
                         MangaCard(
                             manga = manga,
                             stats = null,
+                            modifier = Modifier.animateItem(),
                             onClick = { onOpenManga(manga) },
                             subtitle = progress[manga.id]?.lastChapterLabel,
                             unread = unreadCount(chapterIds[manga.id], progress[manga.id]?.readChapterIds.orEmpty()) ?: 0,

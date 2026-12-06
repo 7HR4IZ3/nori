@@ -10,6 +10,7 @@ import app.thraize.nori.data.MangaRepository
 import app.thraize.nori.data.downloads.DownloadState
 import app.thraize.nori.data.ProgressStore
 import app.thraize.nori.data.TitlePrefsStore
+import app.thraize.nori.data.changedBy
 import app.thraize.nori.data.withTitlePrefs
 import app.thraize.nori.data.ReaderMode
 import app.thraize.nori.data.chaptersAfter
@@ -66,6 +67,8 @@ data class ReaderUi(
     /** True when reading from files saved on this device. */
     val fromDevice: Boolean = false,
     val settings: SettingsData = SettingsData(),
+    /** This title has reader options of its own (set from the reader's panel) that differ from the defaults. */
+    val customized: Boolean = false,
     /** Tallest page seen so far, as height / width (0 until a page has been measured). */
     val maxAspect: Float = 0f,
     /** Each measured page's height / width, so page turns can lift just the image. */
@@ -125,16 +128,20 @@ class ReaderViewModel(
 
     private val core = MutableStateFlow(ReaderUi())
 
-    /** The global settings with this title's own reader choices (mode, direction, spreads) laid over them. */
-    private val effectiveSettings = combine(settings.data, titlePrefs.prefs) { s, prefs -> s.withTitlePrefs(prefs[mangaId]) }
+    /** The global settings with this title's own reader choices laid over them, and whether it has any. */
+    private val effectiveSettings = combine(settings.data, titlePrefs.prefs) { s, prefs ->
+        val own = prefs[mangaId]
+        s.withTitlePrefs(own) to (own != null && !own.isEmpty)
+    }
 
     val state: StateFlow<ReaderUi> = combine(
         core, effectiveSettings, bookmarks.items, downloads.saved, downloads.progress,
-    ) { ui, s, marks, saved, progress ->
+    ) { ui, (s, customized), marks, saved, progress ->
         // In continuous reading the chapter under the reader changes as it scrolls; its state follows it.
         val current = ui.chapter?.id ?: chapterId
         ui.copy(
             settings = s,
+            customized = customized,
             bookmarkedPages = marks.mapNotNullTo(HashSet()) { m ->
                 ui.segments.firstOrNull { it.chapterId == m.chapterId }?.let { seg -> seg.start + m.page }
             },
@@ -403,7 +410,7 @@ class ReaderViewModel(
      * chapters" whenever [next] is a decimal part of the same whole chapter (21 -> 21.1 -> 21.5), continuous or not.
      */
     private fun flowsInto(last: Seg, next: Chapter): Boolean {
-        val s = settings.current
+        val s = settings.current.withTitlePrefs(titlePrefs.prefs.value[mangaId])
         if (s.continuous) return true
         val base = chapterBase(next.number) ?: return false
         return s.mergeChapters && base == chapterBase(last.chapter?.number)
@@ -436,32 +443,23 @@ class ReaderViewModel(
     }
 
     /**
-     * Reader options changed from the reader's panel. How this title is read (mode, direction, spreads) is remembered
-     * for this title only, so a manhwa can stay in Scroll while a manga stays in right-to-left Flip; everything else
-     * (theme, quality, motion...) is a global setting as before.
+     * Reader options changed from the reader's panel. How this title is read (layout, look, pace, what happens at a
+     * chapter's end) is remembered for this title only, so a manhwa can stay in Scroll while a manga stays in
+     * right-to-left Flip; the defaults in You → Reading are untouched. Reduce motion and volume keys describe the
+     * device, not the title, so they are changed globally.
      */
     fun updateSettings(transform: (SettingsData) -> SettingsData) {
         val before = state.value.settings
         val after = transform(before)
-        titlePrefs.update(mangaId) { p ->
-            p.copy(
-                mode = after.readerMode.takeIf { it != before.readerMode } ?: p.mode,
-                direction = after.readingDirection.takeIf { it != before.readingDirection } ?: p.direction,
-                spread = after.spreadMode.takeIf { it != before.spreadMode } ?: p.spread,
-                axis = after.spreadAxis.takeIf { it != before.spreadAxis } ?: p.axis,
-                pairStart = after.pairStart.takeIf { it != before.pairStart } ?: p.pairStart,
-            )
-        }
-        settings.update { g ->
-            transform(g).copy(
-                readerMode = g.readerMode,
-                readingDirection = g.readingDirection,
-                spreadMode = g.spreadMode,
-                spreadAxis = g.spreadAxis,
-                pairStart = g.pairStart,
-            )
+        // An incognito title leaves no file behind: its choices last until the app closes.
+        titlePrefs.update(mangaId, persist = !settings.isIncognito(mangaId)) { it.changedBy(before, after) }
+        if (after.reduceMotion != before.reduceMotion || after.volumeKeys != before.volumeKeys) {
+            settings.update { it.copy(reduceMotion = after.reduceMotion, volumeKeys = after.volumeKeys) }
         }
     }
+
+    /** Back to the defaults for this title. */
+    fun resetTitleSettings() = titlePrefs.clear(mangaId)
 
     private fun schedule(index: Int) {
         val seg = segs.lastOrNull { it.start <= index } ?: return

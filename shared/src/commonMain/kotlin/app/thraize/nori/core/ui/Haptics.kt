@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 
 /**
  * A small, consistent set of physical feedback. Kept to two weights so the app never buzzes like a
- * pager: [tick] for ordinary selections and page turns, [soft] for something that completes.
+ * pager: [tick] for ordinary selections, [soft] for something that completes. Turning a page is never felt.
  */
 class NoriHaptics(private val feedback: HapticFeedback) {
     fun tick() = feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

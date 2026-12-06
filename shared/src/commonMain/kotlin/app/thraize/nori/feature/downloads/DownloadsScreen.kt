@@ -97,7 +97,7 @@ fun DownloadsScreen(
                 if (ui.saved.isNotEmpty()) {
                     item(key = "saved-title") { SectionTitle("Saved", ui.saved.size) }
                     items(ui.saved, key = { "s-" + it.saved.manga.id }) { item ->
-                        SavedRow(item, onOpen = { onOpenManga(item.saved.manga) }, onRemove = { removing = item })
+                        Box(Modifier.animateItem()) { SavedRow(item, onOpen = { onOpenManga(item.saved.manga) }, onRemove = { removing = item }) }
                     }
                 }
             }

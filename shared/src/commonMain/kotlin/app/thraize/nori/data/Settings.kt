@@ -22,7 +22,8 @@ enum class ThemeMode { System, Light, Dark }
 
 /** How pages move: a continuous strip, swipe-to-switch, or a paper page turn you can hold midway. */
 @Serializable
-enum class ReaderMode { Scroll, Swipe, Flip }
+/** How pages move. Panels turns pages like Swipe but reads each one panel by panel, the camera moving from panel to panel. */
+enum class ReaderMode { Scroll, Swipe, Flip, Panels }
 
 @Serializable
 enum class ReadingDirection { LeftToRight, RightToLeft }
@@ -83,6 +84,8 @@ data class SettingsData(
     val readerQuality: ImageQuality = ImageQuality.Original,
     val readerMode: ReaderMode = ReaderMode.Scroll,
     val readingDirection: ReadingDirection = ReadingDirection.LeftToRight,
+    /** Panels mode: the order panels are read in, and the way its pages turn. Right to left, as manga is read. */
+    val panelDirection: ReadingDirection = ReadingDirection.RightToLeft,
     val spreadMode: SpreadMode = SpreadMode.Single,
     val spreadAxis: SpreadAxis = SpreadAxis.SideBySide,
     val pairStart: PairStart = PairStart.CoverAlone,
@@ -102,6 +105,11 @@ data class SettingsData(
     val webtoonMode: Boolean = false,
     /** Open the next chapter automatically when the end of this one is reached. */
     val chainChapters: Boolean = true,
+    /**
+     * Scroll mode: off (the default), each page sits apart with a gap between and a swipe settles the next page in the
+     * middle of the screen; on, pages flow into one another and scroll freely. Webtoon strips are always seamless.
+     */
+    val seamless: Boolean = false,
     /** Scrolling only: the next chapter's pages simply follow the last page, with no end-of-chapter step in between. */
     val continuous: Boolean = false,
     /** Chapters like 21, 21.1 and 21.5 are shown as one "21" (with a small count), and read straight through as one. */

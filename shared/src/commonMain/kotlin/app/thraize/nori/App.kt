@@ -100,6 +100,7 @@ import app.thraize.nori.feature.home.Rail
 import app.thraize.nori.feature.stats.StatsScreen
 import app.thraize.nori.feature.title.TitleMenuLayer
 import app.thraize.nori.feature.updates.UpdatesScreen
+import app.thraize.nori.feature.you.SettingsScreen
 import app.thraize.nori.feature.you.YouScreen
 import app.thraize.nori.core.image.regionDecoderFactory
 import app.thraize.nori.core.image.LocalCoverMapper
@@ -236,7 +237,7 @@ private fun NoriRoot() {
     // Tabs stay composed under any opened story or chapter, so you return exactly where you were.
     val tabContent: @Composable (Modifier) -> Unit = { contentModifier ->
         CompositionLocalProvider(LocalDockController provides dockController) {
-        Crossfade(targetState = tab, modifier = contentModifier, label = "tab") { current ->
+        Crossfade(targetState = tab, modifier = contentModifier, animationSpec = tween(240), label = "tab") { current ->
             when (current) {
                 Tab.Home -> HomeScreen(
                     listState = homeListState,
@@ -267,7 +268,10 @@ private fun NoriRoot() {
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onOpenQueue = { nav.push(Route.DownloadQueue) },
                 )
-                Tab.You -> YouScreen(onOpenStats = { nav.push(Route.Stats) })
+                Tab.You -> YouScreen(
+                    onOpenStats = { nav.push(Route.Stats) },
+                    onOpenSettings = { nav.push(Route.Settings(it)) },
+                )
             }
         }
         }
@@ -362,6 +366,7 @@ private fun NoriRoot() {
             }
             is Route.Stats -> PushedScreen { StatsScreen(onBack = { nav.pop() }) }
             is Route.DownloadQueue -> PushedScreen { DownloadQueueScreen(onBack = { nav.pop() }) }
+            is Route.Settings -> PushedScreen { SettingsScreen(page = route.page, onBack = { nav.pop() }) }
         }
     }
 

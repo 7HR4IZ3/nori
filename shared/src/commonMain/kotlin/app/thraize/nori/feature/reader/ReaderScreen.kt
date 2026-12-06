@@ -35,6 +35,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -130,6 +131,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.core.LinearEasing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -142,14 +145,19 @@ data class ReaderLayout(
     val axis: SpreadAxis,
     val rtl: Boolean,
     val coverAlone: Boolean,
+    /** Scroll mode only: false = pages sit apart with a gap and a swipe settles one in the middle. */
+    val seamless: Boolean = true,
 )
 
 fun SettingsData.toLayout() = ReaderLayout(
     mode = readerMode,
-    double = spreadMode == SpreadMode.Double,
+    // Panels reads one page at a time.
+    double = spreadMode == SpreadMode.Double && readerMode != ReaderMode.Panels,
     axis = spreadAxis,
-    rtl = readingDirection == ReadingDirection.RightToLeft,
+    // Panels mode has its own direction (right to left unless changed): panel order and page turns both follow it.
+    rtl = (if (readerMode == ReaderMode.Panels) panelDirection else readingDirection) == ReadingDirection.RightToLeft,
     coverAlone = pairStart == PairStart.CoverAlone,
+    seamless = seamless,
 )
 
 @Composable
@@ -204,8 +212,9 @@ fun ReaderScreen(
         // Webtoon reading is one continuous strip: no page turns, no pairing, whatever the saved mode.
         val webtoon = ui.settings.webtoonMode || ui.longStripTag
         val shown = when {
-            webtoon && ui.settings.readerMode != ReaderMode.Scroll ->
-                ui.copy(settings = ui.settings.copy(readerMode = ReaderMode.Scroll))
+            // A strip is one continuous scroll: never paged, never gapped.
+            webtoon && (ui.settings.readerMode != ReaderMode.Scroll || !ui.settings.seamless) ->
+                ui.copy(settings = ui.settings.copy(readerMode = ReaderMode.Scroll, seamless = true))
             !flipAllowed && ui.settings.readerMode == ReaderMode.Flip ->
                 ui.copy(settings = ui.settings.copy(readerMode = ReaderMode.Swipe)) // saved choice is kept for other chapters
             else -> ui
@@ -281,7 +290,7 @@ fun ReaderScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
+                    .background(Color.Black.copy(alpha = 0.18f))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showOptions = false },
             )
         }
@@ -291,9 +300,12 @@ fun ReaderScreen(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
-            NoriSheet(onDismiss = { showOptions = false }) {
-                ReaderOptionsPanel(shown.settings, viewModel::updateSettings, flipAllowed = flipAllowed, compact = true)
-            }
+            ReaderOptionsSheet(
+                data = shown.settings,
+                onChange = viewModel::updateSettings,
+                onDismiss = { showOptions = false },
+                flipAllowed = flipAllowed,
+            )
         }
     }
 }
@@ -349,7 +361,10 @@ private fun ReaderBody(
         ReaderKeys.capturing = volumeKeys
         onDispose { ReaderKeys.capturing = false }
     }
-    LaunchedEffect(Unit) { ReaderKeys.steps.collect { pageCommands.steps.tryEmit(it) } }
+    // Panel by panel: one page per view, turned whole (not a strip). Arrows, keys and taps then step through panels.
+    val guided = layout.mode == ReaderMode.Panels
+    val guide = remember { GuidedReading() }
+    val guideScope = rememberCoroutineScope()
     var showPages by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     val reduceMotion = ui.settings.reduceMotion
@@ -379,12 +394,12 @@ private fun ReaderBody(
         object : NestedScrollConnection {
             fun forward(o: Offset) = when (layout.mode) {
                 ReaderMode.Scroll -> -o.y
-                ReaderMode.Swipe -> if (layout.rtl) o.x else -o.x
+                ReaderMode.Swipe, ReaderMode.Panels -> if (layout.rtl) o.x else -o.x
                 ReaderMode.Flip -> 0f
             }
             fun toOffset(f: Float) = when (layout.mode) {
                 ReaderMode.Scroll -> Offset(0f, -f)
-                ReaderMode.Swipe -> Offset(if (layout.rtl) f else -f, 0f)
+                ReaderMode.Swipe, ReaderMode.Panels -> Offset(if (layout.rtl) f else -f, 0f)
                 ReaderMode.Flip -> Offset.Zero
             }
 
@@ -420,22 +435,99 @@ private fun ReaderBody(
         PageContext(ui, onRetryPage, onNext = { ui.next?.let { onOpenChapter(it.id) } }, onBack = onBack)
     }
     val zoom = remember(ui.chapter?.id) { ZoomState() }
+    // "Trim margins": zoom in a touch so the white edges of scans fall off the screen.
+    val trimScale = 1f / (1f - 2f * ui.settings.pageTrim.coerceIn(0f, 0.08f))
+
+    // Panel by panel: find the current page's panels, frame the one in view, and step through them.
+    val panelsRtl = layout.rtl
+    val pagePath = (ui.pages.getOrNull(page) as? PageState.Ready)?.path
+    val pageAspect = ui.pageAspects[page]?.takeIf { it > 0.01f }
+    LaunchedEffect(guided, page, pagePath, panelsRtl) {
+        guide.panels = emptyList()
+        guide.panel = -1
+        if (!guided || pagePath == null) return@LaunchedEffect
+        val found = PanelCache.panels(pagePath, panelsRtl)
+        guide.panels = found
+        // Straight to the first panel (the last, coming back from the next page); a page without panels stays whole.
+        guide.panel = if (guide.fromEnd) found.lastIndex else if (found.isEmpty()) -1 else 0
+        guide.fromEnd = false
+        // Get the next page's panels ready, so turning to it lands on its first panel at once.
+        (ui.pages.getOrNull(page + 1) as? PageState.Ready)?.let { PanelCache.panels(it.path, panelsRtl) }
+    }
+    val pageOnSurface = if (guided && pageAspect != null && zoom.size != IntSize.Zero) {
+        // A strip much taller than the screen scrolls instead of being fitted: no guiding there.
+        val slot = zoom.size.height.toFloat() / zoom.size.width
+        if (pageAspect > slot * 1.7f) null else pageRectOnSurface(zoom.size, pageAspect, trimScale)
+    } else null
+    val framed = if (guided && pageOnSurface != null) guide.current else null
+    LaunchedEffect(guided, framed, pageOnSurface) {
+        if (!guided) return@LaunchedEffect
+        if (framed == null || pageOnSurface == null) {
+            zoom.animateTo(1f, Offset.Zero, reduceMotion)
+        } else {
+            // Every panel lands in the middle of the screen, even one at the very top or bottom of the page.
+            val (scale, offset) = frameFor(zoom.size, panelRect(pageOnSurface, framed))
+            zoom.animateTo(scale, offset, reduceMotion, keepOnPage = false)
+        }
+    }
+    LaunchedEffect(guided) { if (!guided) zoom.reset() }
+    fun guidedStep(d: Int) {
+        val spread = spreadIndexOf(spreads, page)
+        guideScope.launch {
+            if (d > 0) {
+                when {
+                    guide.panel < guide.panels.lastIndex -> guide.panel++
+                    spread >= spreads.lastIndex -> ui.next?.let { onOpenChapter(it.id) } // past the end: on to the next chapter
+                    else -> {
+                        zoom.animateTo(1f, Offset.Zero, reduceMotion)
+                        pageCommands.steps.tryEmit(1)
+                    }
+                }
+            } else {
+                when {
+                    guide.panel > 0 -> guide.panel--
+                    spread > 0 -> {
+                        guide.fromEnd = true
+                        zoom.animateTo(1f, Offset.Zero, reduceMotion)
+                        pageCommands.steps.tryEmit(-1)
+                    }
+                }
+            }
+        }
+    }
+    /** Previous / next: a panel when reading panel by panel, otherwise a page. */
+    val turn by rememberUpdatedState<(Int) -> Unit>({ d -> if (guided) guidedStep(d) else pageCommands.steps.tryEmit(d) })
+    LaunchedEffect(Unit) { ReaderKeys.steps.collect { turn(it) } }
+    val guidedInput = if (!guided) null else GuidedInput(
+        onSwipe = { towardsLeft -> onHudInteract(); turn(if (layout.rtl != towardsLeft) 1 else -1) },
+        onTap = { at, size ->
+            val third = size.width / 3f
+            when {
+                at.x < third -> turn(if (layout.rtl) 1 else -1)
+                at.x > size.width - third -> turn(if (layout.rtl) -1 else 1)
+                else -> onToggleHud()
+            }
+        },
+    )
     var opened by remember { mutableStateOf(false) }
     val onSpread: (Int) -> Unit = { index ->
         val next = pageOf(spreads[index.coerceIn(0, spreads.lastIndex)], total)
-        // Moving to another page (not merely opening the chapter) tucks the controls away.
-        if (opened && next != page) {
-            haptics.tick()
-            onHideHud()
-        }
+        // Moving to another page (not merely opening the chapter) tucks the controls away. No buzz: turning pages is silent.
+        if (opened && next != page) onHideHud()
         opened = true
         page = next
         onPage(page)
     }
 
-    LaunchedEffect(autoReading, page, layout.mode, flipEveryMs, spreads.size) {
+    LaunchedEffect(autoReading, page, layout.mode, flipEveryMs, spreads.size, guided, guide.panel) {
         if (!autoReading || layout.mode == ReaderMode.Scroll) return@LaunchedEffect
         delay(flipEveryMs)
+        if (guided) {
+            // Panel by panel: the next panel, then on to the next page, until the very last panel.
+            if (spreadIndexOf(spreads, page) >= spreads.lastIndex && guide.panel >= guide.panels.lastIndex) autoReading = false
+            else guidedStep(1)
+            return@LaunchedEffect
+        }
         // The last view of the chapter (or of everything that has flowed on): stop instead of opening another chapter.
         if (spreadIndexOf(spreads, page) >= spreads.lastIndex) {
             autoReading = false
@@ -462,9 +554,7 @@ private fun ReaderBody(
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalPageColorFilter provides pageFilter) {
-            ZoomSurface(zoom, layout.mode) {
-              // "Trim margins": zoom in a touch so the white edges of scans fall off the screen.
-              val trimScale = 1f / (1f - 2f * ui.settings.pageTrim.coerceIn(0f, 0.08f))
+            ZoomSurface(zoom, layout.mode, guided = guidedInput) {
               Box(
                   Modifier.fillMaxSize().graphicsLayer { scaleX = trimScale; scaleY = trimScale }.nestedScroll(pullConnection),
               ) {
@@ -481,7 +571,8 @@ private fun ReaderBody(
                             autoScrollPxPerSec = if (autoReading) scrollPxPerSecond else 0f,
                             onAutoStop = { autoReading = false },
                         )
-                        ReaderMode.Swipe -> SwipeReader(spreads, start, layout, pc, onSpread, onToggleHud, pageCommands, reduceMotion)
+                        // Panels turns pages like Swipe; the camera and the veil on top do the rest.
+                        ReaderMode.Swipe, ReaderMode.Panels -> SwipeReader(spreads, start, layout, pc, onSpread, onToggleHud, pageCommands, reduceMotion)
                         ReaderMode.Flip -> FlipReader(
                             spreads, start, layout, pc, onSpread, onToggleHud, pageCommands,
                             onPull = ::setPull, onPullEnd = ::endPull, zoomed = zoom.isZoomed,
@@ -490,6 +581,10 @@ private fun ReaderBody(
                     }
                 }
               }
+            }
+            // Panel by panel: the rest of the page sits behind a veil of paper while a panel is framed.
+            if (guided) {
+                PanelSpotlight(zoom, framed, pageOnSurface, veil = c.paper.copy(alpha = 0.55f), modifier = Modifier.fillMaxSize())
             }
         }
 
@@ -624,9 +719,8 @@ private fun ReaderBody(
                 // The arrows point where the page goes: in right-to-left paging, "left" is the next page.
                 onTurn = { visualRight ->
                     onHudInteract()
-                    haptics.tick()
                     val forward = if (layout.rtl && layout.mode != ReaderMode.Scroll) !visualRight else visualRight
-                    pageCommands.steps.tryEmit(if (forward) 1 else -1)
+                    turn(if (forward) 1 else -1)
                 },
                 onPages = { onHudInteract(); haptics.tick(); showPages = true },
                 onBookmarks = { onHudInteract(); haptics.tick(); showBookmarks = true },
@@ -717,80 +811,140 @@ private fun ScrollReader(
     autoScrollPxPerSec: Float = 0f,
     onAutoStop: () -> Unit = {},
 ) {
-    val total = pc.ui.pages.size
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = startSpread)
+    val seamless = layout.seamless
     val spreadsNow by rememberUpdatedState(spreads)
     val onSpreadNow by rememberUpdatedState(onSpread)
+    val onTapNow by rememberUpdatedState(onTap)
     val nextChapter by rememberUpdatedState(pc.ui.next)
-    val openNext by rememberUpdatedState(pc.onNext)
-    LaunchedEffect(listState) {
-        pageCommands.steps.collect { d ->
-            val target = (listState.firstVisibleItemIndex + d).coerceIn(0, spreadsNow.lastIndex)
-            if (reduceMotion) listState.scrollToItem(target) else listState.animateScrollToItem(target)
+    val density = LocalDensity.current
+    val gapPx = with(density) { PageGap.roundToPx() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportPx = constraints.maxHeight
+        val widthPx = constraints.maxWidth.toFloat()
+        /** How tall a spread is, from its pages' proportions: exact once they've loaded, a typical page's until then. */
+        fun heightOf(i: Int): Int {
+            val sp = spreadsNow.getOrNull(i) ?: return 0
+            val second = sp.second
+            return when {
+                layout.double && layout.axis == SpreadAxis.SideBySide && second != null ->
+                    (widthPx / 2f * maxOf(pc.aspectFor(sp.first), pc.aspectFor(second))).toInt()
+                layout.double && second != null -> (widthPx * (pc.aspectFor(sp.first) + pc.aspectFor(second))).toInt()
+                else -> (widthPx * pc.aspectFor(sp.first)).toInt()
+            }
         }
-    }
-    // Continue reading: once you've reached the very end, the pull ring fills by itself and the next
-    // chapter opens. Scrolling back up cancels it, so the ring doubles as the warning.
-    LaunchedEffect(listState, chainChapters) {
-        if (!chainChapters) return@LaunchedEffect
-        snapshotFlow { listState.canScrollBackward && !listState.canScrollForward }
-            .collectLatest { atEnd ->
-                if (!atEnd || nextChapter == null) return@collectLatest
-                var done = false
-                try {
-                    animate(0f, 1f, animationSpec = tween(CHAIN_DWELL_MS.toInt(), easing = LinearEasing)) { v, _ -> onPull(v) }
-                    done = true
-                    onPullEnd()
-                } finally {
-                    if (!done) onPull(0f)
+        // Not seamless: room above the first page and below the last, so each of them can reach the middle too.
+        fun edgePadding(i: Int) = ((viewportPx - heightOf(i)) / 2).coerceAtLeast(gapPx)
+        val padTop = if (seamless) 0 else edgePadding(0)
+        val padBottom = if (seamless) 0 else edgePadding(spreads.lastIndex)
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = startSpread,
+            // The opening page lands in the middle (a page taller than the screen, at the top).
+            initialFirstVisibleItemScrollOffset = when {
+                seamless || heightOf(startSpread) > viewportPx -> 0
+                else -> padTop - (viewportPx - heightOf(startSpread)) / 2
+            },
+        )
+        // Not seamless: wait until the opening page has been put in the middle before reporting where we are.
+        var settled by remember { mutableStateOf(seamless) }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(listState) {
+            if (seamless) return@LaunchedEffect
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+            listState.centerFocus()
+            settled = true
+        }
+        LaunchedEffect(listState) {
+            pageCommands.steps.collect { d ->
+                if (seamless) {
+                    val target = (listState.firstVisibleItemIndex + d).coerceIn(0, spreadsNow.lastIndex)
+                    if (reduceMotion) listState.scrollToItem(target) else listState.animateScrollToItem(target)
+                } else {
+                    val here = listState.focusItem()?.index ?: return@collect
+                    listState.settleOn((here + d).coerceIn(0, spreadsNow.lastIndex), animated = !reduceMotion, heightOf = ::heightOf)
                 }
             }
-    }
-    // Hands-free: glide a little every frame. It stops by itself at the very end, and as soon as a finger drags the page.
-    val onAutoStopNow by rememberUpdatedState(onAutoStop)
-    LaunchedEffect(listState, autoScrollPxPerSec) {
-        if (autoScrollPxPerSec <= 0f) return@LaunchedEffect
-        launch {
-            listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) onAutoStopNow() }
         }
-        var last = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            val seconds = (now - last) / 1_000_000_000f
-            last = now
-            val moved = listState.scrollBy(autoScrollPxPerSec * seconds)
-            if (moved == 0f && !listState.canScrollForward) {
-                onAutoStopNow()
-                break
-            }
-        }
-    }
-    LaunchedEffect(listState) {
-        pageCommands.jumps.collect { page -> listState.scrollToItem(spreadIndexOf(spreadsNow, page)) }
-    }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }.collect { onSpreadNow(it) }
-    }
-    LazyColumn(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) },
-        state = listState,
-    ) {
-        items(spreads.size, key = { "s${spreads[it].first}" }) { i ->
-            val sp = spreads[i]
-            val second = sp.second
-            when {
-                layout.double && layout.axis == SpreadAxis.SideBySide && second != null -> {
-                    val a = if (layout.rtl) second else sp.first
-                    val b = if (layout.rtl) sp.first else second
-                    Row(Modifier.fillMaxWidth()) {
-                        Box(Modifier.weight(1f)) { PageImage(pc.ui.pages[a], a, fillWidth = true, slotAspect = pc.aspectFor(a), sizePx = pc.sizeFor(a), onRetry = { pc.onRetry(a) }) }
-                        Box(Modifier.weight(1f)) { PageImage(pc.ui.pages[b], b, fillWidth = true, slotAspect = pc.aspectFor(b), sizePx = pc.sizeFor(b), onRetry = { pc.onRetry(b) }) }
+        // Continue reading: once you've reached the very end, the pull ring fills by itself and the next
+        // chapter opens. Scrolling back up cancels it, so the ring doubles as the warning.
+        LaunchedEffect(listState, chainChapters) {
+            if (!chainChapters) return@LaunchedEffect
+            snapshotFlow { listState.canScrollBackward && !listState.canScrollForward }
+                .collectLatest { atEnd ->
+                    if (!atEnd || nextChapter == null) return@collectLatest
+                    var done = false
+                    try {
+                        animate(0f, 1f, animationSpec = tween(CHAIN_DWELL_MS.toInt(), easing = LinearEasing)) { v, _ -> onPull(v) }
+                        done = true
+                        onPullEnd()
+                    } finally {
+                        if (!done) onPull(0f)
                     }
                 }
-                else -> {
-                    PageImage(pc.ui.pages[sp.first], sp.first, fillWidth = true, slotAspect = pc.aspectFor(sp.first), sizePx = pc.sizeFor(sp.first), onRetry = { pc.onRetry(sp.first) })
-                    if (layout.double && second != null) {
-                        PageImage(pc.ui.pages[second], second, fillWidth = true, slotAspect = pc.aspectFor(second), sizePx = pc.sizeFor(second), onRetry = { pc.onRetry(second) })
+        }
+        // Hands-free: glide a little every frame. It stops by itself at the very end, and as soon as a finger drags the page.
+        val onAutoStopNow by rememberUpdatedState(onAutoStop)
+        LaunchedEffect(listState, autoScrollPxPerSec) {
+            if (autoScrollPxPerSec <= 0f) return@LaunchedEffect
+            launch {
+                listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) onAutoStopNow() }
+            }
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val seconds = (now - last) / 1_000_000_000f
+                last = now
+                val moved = listState.scrollBy(autoScrollPxPerSec * seconds)
+                if (moved == 0f && !listState.canScrollForward) {
+                    onAutoStopNow()
+                    break
+                }
+            }
+        }
+        LaunchedEffect(listState) {
+            pageCommands.jumps.collect { page ->
+                val target = spreadIndexOf(spreadsNow, page)
+                if (seamless) listState.scrollToItem(target) else listState.settleOn(target, animated = false, heightOf = ::heightOf)
+            }
+        }
+        LaunchedEffect(listState) {
+            // Seamless: the page at the top of the screen. Not seamless: the page in the middle.
+            snapshotFlow { if (seamless) listState.firstVisibleItemIndex else if (settled) listState.focusItem()?.index else null }
+                .collect { if (it != null) onSpreadNow(it) }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().pointerInput(seamless) {
+                detectTapGestures(onTap = { at ->
+                    // Tapping a page beside the one in the middle brings it to the middle; tapping the one there is the usual tap.
+                    val tapped = if (seamless) null else listState.itemAt(at.y)
+                    if (tapped != null && tapped.index != listState.focusItem()?.index) {
+                        scope.launch { listState.settleOn(tapped.index, animated = !reduceMotion, heightOf = ::heightOf) }
+                    } else {
+                        onTapNow()
+                    }
+                })
+            },
+            state = listState,
+            contentPadding = with(density) { PaddingValues(top = padTop.toDp(), bottom = padBottom.toDp()) },
+            verticalArrangement = if (seamless) Arrangement.Top else Arrangement.spacedBy(PageGap),
+            flingBehavior = if (seamless) ScrollableDefaults.flingBehavior() else rememberPageSnapFling(listState),
+        ) {
+            items(spreads.size, key = { "s${spreads[it].first}" }) { i ->
+                val sp = spreads[i]
+                val second = sp.second
+                when {
+                    layout.double && layout.axis == SpreadAxis.SideBySide && second != null -> {
+                        val a = if (layout.rtl) second else sp.first
+                        val b = if (layout.rtl) sp.first else second
+                        Row(Modifier.fillMaxWidth()) {
+                            Box(Modifier.weight(1f)) { PageImage(pc.ui.pages[a], a, fillWidth = true, slotAspect = pc.aspectFor(a), sizePx = pc.sizeFor(a), onRetry = { pc.onRetry(a) }) }
+                            Box(Modifier.weight(1f)) { PageImage(pc.ui.pages[b], b, fillWidth = true, slotAspect = pc.aspectFor(b), sizePx = pc.sizeFor(b), onRetry = { pc.onRetry(b) }) }
+                        }
+                    }
+                    else -> {
+                        PageImage(pc.ui.pages[sp.first], sp.first, fillWidth = true, slotAspect = pc.aspectFor(sp.first), sizePx = pc.sizeFor(sp.first), onRetry = { pc.onRetry(sp.first) })
+                        if (layout.double && second != null) {
+                            PageImage(pc.ui.pages[second], second, fillWidth = true, slotAspect = pc.aspectFor(second), sizePx = pc.sizeFor(second), onRetry = { pc.onRetry(second) })
+                        }
                     }
                 }
             }
@@ -1285,6 +1439,7 @@ private fun BottomHud(
                     ReaderMode.Scroll -> NoriIcons.ReaderVertical
                     ReaderMode.Swipe -> NoriIcons.ReaderSwipe
                     ReaderMode.Flip -> NoriIcons.ReaderFlip
+                    ReaderMode.Panels -> NoriIcons.ReaderPanels
                 },
                 "Reading options", tint = c.accent, modifier = Modifier.size(22.dp),
             )

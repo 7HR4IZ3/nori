@@ -132,7 +132,9 @@ class LocalImporterTest {
     private val dirs = AppDirs("/data".toPath(), "/cache".toPath())
     private val scope = AppScope(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
     private val shelf = FakeShelf()
-    private val library = LibraryStore(JsonStore(fs, dirs.data / "library.json", LibraryData.serializer(), LibraryData()), scope)
+    // The library saves itself in the background, on another thread. FakeFileSystem isn't thread-safe, so it gets its own
+    // (these tests only look at the library in memory); sharing the importer's made imports fail now and then.
+    private val library = LibraryStore(JsonStore(FakeFileSystem(), dirs.data / "library.json", LibraryData.serializer(), LibraryData()), scope)
 
     private fun importer(pdfPages: Int = 0) = LocalImporter(
         fs, dirs, shelf, library,

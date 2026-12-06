@@ -219,6 +219,15 @@ object NoriIcons {
             "M14.5 4 V8.5 H19",
         )
     }
+    /** A page split into panels: the Panels reading mode. */
+    val ReaderPanels by lazy {
+        icon(
+            "ReaderPanels",
+            "M5 4 H19 a1 1 0 0 1 1 1 V19 a1 1 0 0 1 -1 1 H5 a1 1 0 0 1 -1 -1 V5 a1 1 0 0 1 1 -1 Z",
+            "M4 10.5 H20",
+            "M12.5 10.5 V20",
+        )
+    }
     val SelectAll by lazy {
         icon(
             "SelectAll",

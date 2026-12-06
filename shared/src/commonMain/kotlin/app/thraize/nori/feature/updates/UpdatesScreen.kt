@@ -139,6 +139,7 @@ fun UpdatesScreen(
                     }
                     items(section.groups, key = { "g-${it.manga.id}" }) { group ->
                         UpdateCard(
+                            modifier = Modifier.animateItem(),
                             group = group,
                             onOpenChapter = { chapterId -> onOpenChapter(group.manga.id, chapterId) },
                             onOpenManga = { onOpenManga(group.manga.id) },
@@ -153,12 +154,12 @@ fun UpdatesScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UpdateCard(group: UpdateGroup, onOpenChapter: (String) -> Unit, onOpenManga: () -> Unit) {
+private fun UpdateCard(group: UpdateGroup, onOpenChapter: (String) -> Unit, onOpenManga: () -> Unit, modifier: Modifier = Modifier) {
     val c = Nori.colors
     val latest = group.newest.chapter
     val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(shape)
             .background(c.surface)

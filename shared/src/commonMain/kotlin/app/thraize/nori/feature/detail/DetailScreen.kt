@@ -507,6 +507,7 @@ fun DetailScreen(
                             listOf(row to false) + if (row.chapter.id in expandedParts) row.partRows.map { it to true } else emptyList()
                         }
                         items(entries, key = { (row, isPart) -> if (isPart) "part:${row.chapter.id}" else row.chapter.id }) { (row, isPart) ->
+                            Box(Modifier.animateItem()) {
                             ChapterItem(
                                 row = row,
                                 isPart = isPart,
@@ -523,6 +524,7 @@ fun DetailScreen(
                                 onCancel = { viewModel.removeDownload(row) },
                                 onRetry = viewModel::retryDownloads,
                             )
+                            }
                         }
                     }
                 }
@@ -1103,18 +1105,36 @@ private fun RecommendationsRow(
             ) {
                 items(items, key = { it.id }) { rec ->
                     Column(Modifier.width(118.dp).clickable(role = Role.Button, onClick = { onPick(rec) })) {
-                        CoverImage(
-                            url = rec.cover,
-                            seed = rec.id.toString(),
-                            contentDescription = rec.title,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(1.dp, c.hairline, RoundedCornerShape(14.dp)),
-                        )
-                        Text(rec.title, style = NoriType.caption, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                        rec.score?.let { Text(ratingText(it / 10.0), style = NoriType.small, color = c.inkSoft) }
+                        Box {
+                            CoverImage(
+                                url = rec.cover,
+                                seed = rec.id.toString(),
+                                contentDescription = rec.title,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, c.hairline, RoundedCornerShape(14.dp)),
+                            )
+                            // The score rides on the cover, like the cards elsewhere, so every item is the same height.
+                            rec.score?.let {
+                                Row(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .clip(CircleShape)
+                                        .background(c.surface.copy(alpha = 0.92f))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(NoriIcons.Star, null, tint = c.star, modifier = Modifier.size(11.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(ratingText(it / 10.0), style = NoriType.chip, color = c.ink)
+                                }
+                            }
+                        }
+                        // Two lines tall whatever the title, longer ones end in an ellipsis.
+                        Text(rec.title, style = NoriType.caption, color = c.ink, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }

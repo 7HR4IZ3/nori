@@ -1,5 +1,12 @@
 package app.thraize.nori.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -129,7 +136,15 @@ fun MangaCard(
     val menu = LocalTitleMenu.current
     val haptics = rememberHaptics()
     val onHold = onLongClick ?: menu?.let { m -> { haptics.soft(); m.show(manga) } }
-    Column(modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onHold)) {
+    // Pressing a cover sinks it a little, and it springs back on release.
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f))
+    Column(
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .combinedClickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick, onLongClick = onHold),
+    ) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -178,6 +193,8 @@ fun MangaCard(
             manga.title,
             style = NoriType.cardTitle,
             color = c.ink,
+            // Always two lines tall: a long title scrolling into view in a row must not change the row's height.
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 2.dp, end = 2.dp, top = 10.dp),

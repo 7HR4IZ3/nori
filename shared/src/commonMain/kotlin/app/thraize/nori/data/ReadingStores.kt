@@ -10,15 +10,33 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-/** Reader choices remembered for one title (a manhwa in Scroll, a manga in right-to-left Flip...); null = use the default. */
+/**
+ * Reader choices remembered for one title (a manhwa in Scroll, a manga in right-to-left Flip, a dark scan in Sepia...).
+ * A null field means "use the global default", so changing a default still reaches every title that never overrode it.
+ * Reduce motion and volume keys are about the device, not the title, so they stay global and are not here.
+ */
 @Serializable
 data class TitlePrefs(
     val mode: ReaderMode? = null,
     val direction: ReadingDirection? = null,
+    val panelDirection: ReadingDirection? = null,
     val spread: SpreadMode? = null,
     val axis: SpreadAxis? = null,
     val pairStart: PairStart? = null,
-)
+    val theme: ReaderTheme? = null,
+    val brightness: Float? = null,
+    val trim: Float? = null,
+    val tapZones: TapZones? = null,
+    val wide: Boolean? = null,
+    val webtoon: Boolean? = null,
+    val seamless: Boolean? = null,
+    val continuous: Boolean? = null,
+    val chain: Boolean? = null,
+    val autoSpeed: Float? = null,
+) {
+    /** Nothing here differs from the defaults. */
+    val isEmpty: Boolean get() = this == TitlePrefs()
+}
 
 @Serializable
 data class TitlePrefsData(val byManga: Map<String, TitlePrefs> = emptyMap())
@@ -27,9 +45,46 @@ data class TitlePrefsData(val byManga: Map<String, TitlePrefs> = emptyMap())
 fun SettingsData.withTitlePrefs(p: TitlePrefs?): SettingsData = if (p == null) this else copy(
     readerMode = p.mode ?: readerMode,
     readingDirection = p.direction ?: readingDirection,
+    panelDirection = p.panelDirection ?: panelDirection,
     spreadMode = p.spread ?: spreadMode,
     spreadAxis = p.axis ?: spreadAxis,
     pairStart = p.pairStart ?: pairStart,
+    readerTheme = p.theme ?: readerTheme,
+    readerBrightness = p.brightness ?: readerBrightness,
+    pageTrim = p.trim ?: pageTrim,
+    tapZones = p.tapZones ?: tapZones,
+    autoWidePages = p.wide ?: autoWidePages,
+    webtoonMode = p.webtoon ?: webtoonMode,
+    seamless = p.seamless ?: seamless,
+    continuous = p.continuous ?: continuous,
+    chainChapters = p.chain ?: chainChapters,
+    autoReadSpeed = p.autoSpeed ?: autoReadSpeed,
+)
+
+/** [kept], unless the reader just changed this option from [before] to [after]: then the new choice is this title's. */
+private fun <T> pick(before: T, after: T, kept: T?): T? = if (after != before) after else kept
+
+/**
+ * What the reader's panel changed, as this title's own choices. Only options that actually moved are recorded, so
+ * opening the panel and closing it leaves the title following the defaults.
+ */
+fun TitlePrefs.changedBy(before: SettingsData, after: SettingsData): TitlePrefs = copy(
+    mode = pick(before.readerMode, after.readerMode, mode),
+    direction = pick(before.readingDirection, after.readingDirection, direction),
+    panelDirection = pick(before.panelDirection, after.panelDirection, panelDirection),
+    spread = pick(before.spreadMode, after.spreadMode, spread),
+    axis = pick(before.spreadAxis, after.spreadAxis, axis),
+    pairStart = pick(before.pairStart, after.pairStart, pairStart),
+    theme = pick(before.readerTheme, after.readerTheme, theme),
+    brightness = pick(before.readerBrightness, after.readerBrightness, brightness),
+    trim = pick(before.pageTrim, after.pageTrim, trim),
+    tapZones = pick(before.tapZones, after.tapZones, tapZones),
+    wide = pick(before.autoWidePages, after.autoWidePages, wide),
+    webtoon = pick(before.webtoonMode, after.webtoonMode, webtoon),
+    seamless = pick(before.seamless, after.seamless, seamless),
+    continuous = pick(before.continuous, after.continuous, continuous),
+    chain = pick(before.chainChapters, after.chainChapters, chain),
+    autoSpeed = pick(before.autoReadSpeed, after.autoReadSpeed, autoSpeed),
 )
 
 class TitlePrefsStore(
@@ -41,12 +96,30 @@ class TitlePrefsStore(
 
     fun reload() { _data.value = store.readOrDefault().byManga }
 
-    fun update(mangaId: String, transform: (TitlePrefs) -> TitlePrefs) {
-        _data.update { it + (mangaId to transform(it[mangaId] ?: TitlePrefs())) }
+    /**
+     * Change one title's choices. With [persist] false the change lasts only until the app closes: used for titles
+     * read incognito, which must not leave their id in a file.
+     */
+    fun update(mangaId: String, persist: Boolean = true, transform: (TitlePrefs) -> TitlePrefs) {
+        _data.update { it.withEntry(mangaId, transform(it[mangaId] ?: TitlePrefs())) }
+        if (persist) save()
+    }
+
+    /** Back to the defaults for this title. */
+    fun clear(mangaId: String) {
+        _data.update { it - mangaId }
+        save()
+    }
+
+    private fun save() {
         val snapshot = TitlePrefsData(_data.value)
         app.scope.launch { store.write(snapshot) }
     }
 }
+
+/** An entry that matches the defaults isn't kept: the title simply follows them. */
+private fun Map<String, TitlePrefs>.withEntry(id: String, p: TitlePrefs): Map<String, TitlePrefs> =
+    if (p.isEmpty) this - id else this + (id to p)
 
 @Serializable
 data class SearchHistoryData(val items: List<String> = emptyList())

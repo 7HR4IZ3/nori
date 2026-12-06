@@ -11,14 +11,14 @@ All in the app's private data directory, as small JSON documents written atomica
 | `settings.json` | Theme, image quality, mature-content opt-in, reader defaults, per-source switches |
 | `library.json`, `shelves.json`, `bookmarks.json` | Your library, shelves and lists |
 | `progress.json` | Read chapters and resume points |
-| `title-prefs.json` | Per-title reader choices |
+| `title-prefs.json` | Per-title reader choices (not written for incognito titles) |
 | `recent.json`, `search-history.json` | Recently viewed titles and recent searches |
 | `stats.json` | Local reading stats: time read, chapters, per-title and per-day tallies |
 | `downloads/<mangaId>/manifest.json` + page files | Saved chapters, and the pages of imported CBZ / ZIP / PDF files (a cover copy sits beside them) |
 
 The temporary reader cache lives in the OS cache directory (`reader/`) and may be cleared by the OS at any time.
 
-**You → Backup** exports all of the documents above except saved chapters into one file (`{"app":"nori","version":1,...}`) and restores from one. Saved chapters and imported files are not part of a backup. Removing the app removes everything else.
+**You → Files & backup** exports all of the documents above except saved chapters into one file (`{"app":"nori","version":1,...}`) and restores from one. Saved chapters and imported files are not part of a backup. Removing the app removes everything else.
 
 Imported files never leave the device: their names are not sent to AniList or searched for on any site.
 

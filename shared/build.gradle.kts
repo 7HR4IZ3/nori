@@ -52,6 +52,7 @@ kotlin {
             implementation(libs.androidx.core)
             implementation(libs.androidx.activity.compose)
             implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.litert)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

@@ -14,7 +14,13 @@ sealed interface Route {
     data object Stats : Route
 
     data object DownloadQueue : Route
+
+    /** One page of settings, opened from the You tab. */
+    data class Settings(val page: SettingsPage) : Route
 }
+
+/** The pages the You tab opens. [Noir] is only ever offered while that mode is on. */
+enum class SettingsPage { Reading, Downloads, Sources, Files, Noir }
 
 /** A minimal back stack. Tabs live underneath it and keep their state. */
 @Stable
