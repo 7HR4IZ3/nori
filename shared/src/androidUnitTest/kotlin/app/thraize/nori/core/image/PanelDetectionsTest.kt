@@ -33,9 +33,9 @@ class PanelDetectionsTest {
     fun bothModelBuildsGiveTheReferencePanels() {
         assertEquals(8, fixtures.size)
         for (f in fixtures) {
-            val input = ModelInput(FloatArray(0), f.padX, f.padY, f.width, f.height)
+            val input = ModelInput(FloatArray(0), f.padX, f.padY, f.width, f.height, size = 640)
             val raw = f.raw.map { Detection(it[0], it[1], it[2], it[3], it[4]) }
-            val panels = PanelDetections.panels(raw, input, rightToLeft = true)
+            val panels = PanelDetections.panels(raw, input, rightToLeft = true, minScore = 0.35f)
             assertEquals(f.expected.size, panels.size, "${f.page} (${f.model}): panel count")
             panels.zip(f.expected).forEachIndexed { i, (p, e) ->
                 val got = listOf(p.left, p.top, p.right, p.bottom)
@@ -54,13 +54,31 @@ class PanelDetectionsTest {
 
     @Test
     fun aPageCoveredByOneBoxIsNotGuided() {
-        val input = ModelInput(FloatArray(0), 0f, 0f, 640f, 640f)
-        assertEquals(emptyList(), PanelDetections.panels(listOf(Detection(0.01f, 0.01f, 0.99f, 0.99f, 0.9f)), input, rightToLeft = true))
+        val input = ModelInput(FloatArray(0), 0f, 0f, 640f, 640f, size = 640)
+        assertEquals(emptyList(), PanelDetections.panels(listOf(Detection(0.01f, 0.01f, 0.99f, 0.99f, 0.9f)), input, rightToLeft = true, minScore = 0.35f))
+    }
+
+    @Test
+    fun yoloHeadKeepsTheBestOfRepeatedBoxes() {
+        // 4 anchors, 5 channels (cx, cy, w, h, score), one row per channel.
+        // Anchors 0 and 1 are the same box (1 is surer), 2 is a separate one, 3 is below the minimum score.
+        val head = floatArrayOf(
+            0.5f, 0.5f, 0.2f, 0.8f, // cx
+            0.5f, 0.51f, 0.2f, 0.8f, // cy
+            0.4f, 0.4f, 0.2f, 0.2f, // w
+            0.4f, 0.4f, 0.2f, 0.2f, // h
+            0.60f, 0.90f, 0.30f, 0.10f, // score
+        )
+        val found = YoloHead.decode(head, channels = 5, anchors = 4, scoreChannel = 4, minScore = 0.25f)
+        assertEquals(listOf(0.90f, 0.30f), found.map { it.score })
+        assertEquals(0.3f, found[0].x1, 1e-6f)
+        assertEquals(0.7f, found[0].x2, 1e-6f)
+        assertEquals(0.31f, found[0].y1, 1e-6f)
     }
 
     @Test
     fun letterboxCentresThePage() {
-        val (padX, padY, w, h) = letterbox(1000, 1600).toList()
+        val (padX, padY, w, h) = letterbox(1000, 1600, 640).toList()
         assertEquals(400f, w)
         assertEquals(640f, h)
         assertEquals(120f, padX)

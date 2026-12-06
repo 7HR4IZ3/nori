@@ -29,15 +29,15 @@ class PanelBench {
             pages.associate { p ->
                 val inputs = p.looks.map { l ->
                     val img = ImageIO.read(File(dir, "in/${l.png}"))
-                    val px = FloatArray(MODEL_SIZE * MODEL_SIZE * 3)
-                    for (i in 0 until MODEL_SIZE * MODEL_SIZE) {
-                        val c = img.getRGB(i % MODEL_SIZE, i / MODEL_SIZE)
+                    val px = FloatArray(640 * 640 * 3)
+                    for (i in 0 until 640 * 640) {
+                        val c = img.getRGB(i % 640, i / 640)
                         px[i * 3] = (c shr 16 and 0xFF) / 255f; px[i * 3 + 1] = (c shr 8 and 0xFF) / 255f; px[i * 3 + 2] = (c and 0xFF) / 255f
                     }
-                    ModelInput(px, l.padX, l.padY, l.w, l.h, p.width, p.height, Crop(l.left, l.right)) to l.raw.map { Detection(it[0], it[1], it[2], it[3], it[4]) }
+                    ModelInput(px, l.padX, l.padY, l.w, l.h, p.width, p.height, Crop(l.left, l.right), 640) to l.raw.map { Detection(it[0], it[1], it[2], it[3], it[4]) }
                 }
                 val whole = inputs.first().first
-                val boxes = inputs.flatMap { (input, raw) -> PanelDetections.boxes(raw, input) }
+                val boxes = inputs.flatMap { (input, raw) -> PanelDetections.boxes(raw, input, 0.35f) }
                 val panels = PanelShapes.refine(PanelDetections.finish(boxes, rightToLeft = true, spread = whole.isSpread), whole.gray())
                 p.name to (p.page to panels)
             }
