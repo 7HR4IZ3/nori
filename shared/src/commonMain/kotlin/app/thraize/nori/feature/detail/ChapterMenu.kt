@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import app.thraize.nori.core.ui.components.sheetIsMenu
 import app.thraize.nori.core.ui.components.breathing
 import app.thraize.nori.core.ui.theme.pastelFor
 import coil3.compose.AsyncImage
@@ -78,18 +79,18 @@ internal fun ChapterMenuSheet(
     fun act(block: () -> Unit): () -> Unit = { onDismiss(); block() }
     NoriSheet(onDismiss = onDismiss) {
         // Everything scrolls together, so on a short screen the items stay reachable under the big preview.
-        Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
+        Column(if (sheetIsMenu) Modifier else Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
             // The preview stands on its own at the top: the chapter's first page, cropped from its top edge.
-            if (preview != null || previewPending) ChapterPreview(preview, row.chapter.id)
+            if (!sheetIsMenu && (preview != null || previewPending)) ChapterPreview(preview, row.chapter.id)
             Text(
                 row.chapter.label + if (row.parts.isEmpty()) "" else "  +${row.parts.size}",
                 style = NoriType.sectionTitle,
                 color = c.ink,
-                modifier = Modifier.padding(top = 14.dp),
+                modifier = if (sheetIsMenu) Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp) else Modifier.padding(top = 14.dp),
             )
             val sub = listOfNotNull(row.chapter.title, row.chapter.group).joinToString(" · ")
             if (sub.isNotEmpty()) {
-                Text(sub, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(sub, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).padding(horizontal = if (sheetIsMenu) 12.dp else 0.dp))
             }
             Spacer(Modifier.height(10.dp))
             MenuRow(NoriIcons.Play, if (continuingHere) "Continue" else "Read", act(onRead))

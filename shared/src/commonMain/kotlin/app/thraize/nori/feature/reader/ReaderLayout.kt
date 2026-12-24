@@ -61,6 +61,19 @@ fun buildSpreads(
     return spreads
 }
 
+/**
+ * Whether a page is too tall to be shown whole in its slot, and so fills the width and scrolls instead ([pageAspect] and
+ * [slotAspect] are height / width). A computer window is wide enough to call every ordinary page tall, so there only a
+ * real webtoon strip counts.
+ */
+fun scrollsInSlot(pageAspect: Float, slotAspect: Float, desktop: Boolean): Boolean {
+    val limit = slotAspect * 1.7f
+    return pageAspect > if (desktop) maxOf(limit, STRIP_ASPECT) else limit
+}
+
+/** Height / width past which a page is a strip, whatever the window's shape. Print pages are around 1.45. */
+const val STRIP_ASPECT = 2.4f
+
 /** The spread that contains page [page] (the closing card maps back to the last real page). */
 fun spreadIndexOf(spreads: List<Spread>, page: Int): Int {
     val i = spreads.indexOfFirst { it.first == page || it.second == page }

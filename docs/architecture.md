@@ -1,6 +1,6 @@
 # Architecture
 
-Nori is two thin native hosts around one Kotlin Multiplatform module that contains the data layer and the whole Compose UI.
+Nori is three thin native hosts around one Kotlin Multiplatform module that contains the data layer and the whole Compose UI.
 
 ```
 ┌──────────────────────┐   ┌──────────────────────┐
@@ -15,12 +15,16 @@ Nori is two thin native hosts around one Kotlin Multiplatform module that contai
                  └──────────────┘
 ```
 
+`desktopApp` is the third host: a window, its keys and the installers for Windows and Linux. Its platform module is `desktopMain`. iOS and desktop both draw with Skia, so their image decoding is shared in `skikoMain`.
+
+The desktop app draws the same screens, arranged for a window. `core/ui/Desk.kt` holds its sizes, and `Desk.roomy` (a computer, in a window of 720dp or more) is what a screen asks before it uses the wide layout; phones and tablets never see it, and a narrower window falls back to the phone's. The sidebar is `components/Sidebar.kt`. `SheetLayer` turns a bottom sheet into a dialog, a menu at the mouse or a side panel. What only a window can do (scrollbars, full screen) comes in through CompositionLocals from `desktopApp`, so `commonMain` needs no extra `expect`. Shortcuts that concern the whole app go through `AppCommands`, those of an open chapter through `ReaderKeys`.
+
 ## Module: `shared`
 
 ```
 app/thraize/nori/
   App.kt              root composable, theme, navigation host
-  di/                 Koin modules (Koin.kt = common; AndroidModule / IosModule = platform)
+  di/                 Koin modules (Koin.kt = common; AndroidModule / IosModule / DesktopModule = platform)
   domain/             Model.kt (Manga, Chapter, SourceKind…), Language.kt
   data/
     MangaRepository   the single entry point for the UI; fans out to all sources

@@ -1,5 +1,8 @@
 package app.thraize.nori.feature.downloads
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -34,6 +36,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.PillButton
@@ -60,11 +64,12 @@ fun DownloadsScreen(
 ) {
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
+    val gridState = rememberLazyGridState()
     var removing by remember { mutableStateOf<SavedItem?>(null) }
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Desk.gutter, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -89,18 +94,25 @@ fun DownloadsScreen(
                 modifier = Modifier.padding(top = 50.dp),
             )
         } else {
-            LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxSize()) { LazyVerticalGrid(
+                state = gridState,
+                columns = Desk.wideCards(),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, bottom = Desk.bottomRoom),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (ui.active.isNotEmpty()) {
-                    item(key = "active-title") { SectionTitle("Downloading", ui.active.size) }
+                    item(key = "active-title", span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Downloading", ui.active.size) }
                     items(ui.active, key = { "a-" + it.chapter.id }) { ActiveRow(it) { viewModel.cancel(it) } }
                 }
                 if (ui.saved.isNotEmpty()) {
-                    item(key = "saved-title") { SectionTitle("Saved", ui.saved.size) }
+                    item(key = "saved-title", span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Saved", ui.saved.size) }
                     items(ui.saved, key = { "s-" + it.saved.manga.id }) { item ->
                         Box(Modifier.animateItem()) { SavedRow(item, onOpen = { onOpenManga(item.saved.manga) }, onRemove = { removing = item }) }
                     }
                 }
             }
+            PageScrollbar(gridState) }
         }
     }
 

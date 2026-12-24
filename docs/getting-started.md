@@ -46,10 +46,43 @@ The project has a pre-build script that runs `./gradlew :shared:embedAndSignAppl
 
 **Free Personal Team limits:** no App Groups, so iOS home-screen widgets can't be built. Provisioning profiles expire after 7 days.
 
+## Windows and Linux
+
+The desktop app is a Compose window (`desktopApp`) around the same `:shared` module, run by its own small Java runtime. People who use it don't need Java.
+
+```bash
+./gradlew :desktopApp:run     # run it on this computer (works on a Mac too, for development)
+```
+
+Set `NORI_HOME=/some/folder` to try it with a separate, empty profile.
+
+**Portable builds, from any system:**
+
+```bash
+tools/desktop/package-portable.sh windows-x64    # desktopApp/build/dist/Nori-<version>-windows-x64.zip
+tools/desktop/package-portable.sh linux-x64      # desktopApp/build/dist/Nori-<version>-linux-x64.tar.gz
+```
+
+The first run of each downloads that system's JDK (about 200 MB, checked against a pinned hash) to take the runtime and launcher from. With Node.js installed, `Nori.exe` also gets its icon.
+
+- **Windows:** unpack the zip and start `Nori.exe`. It isn't signed, so SmartScreen warns the first time: **More info → Run anyway**.
+- **Linux:** unpack and start `bin/Nori`. `./add-to-menu.sh` adds it to the applications menu. A build made on Linux opens in about half the time from the second start on: it keeps the classes it loaded in `lib/app/nori.jsa`. Without write access to that folder it just starts at the normal speed.
+
+**Installers** can only be built on the system they are for:
+
+```bash
+./gradlew :desktopApp:packageDistributionForCurrentOS    # .msi on Windows, .deb and .rpm on Linux
+```
+
+They are written to `desktopApp/build/compose/binaries/main/`. Linux needs `fakeroot` and `rpm`. Point `JAVA_HOME` at a [Temurin](https://adoptium.net) JDK 21 there: the installer carries parts of the JDK it is built with, and one from a rolling distribution (Arch, CachyOS) makes an installer that won't start on older systems. Gradle doesn't notice when you switch JDK, so delete `desktopApp/build/compose` first. Without those machines, run the **Desktop installers** workflow on GitHub (`.github/workflows/desktop.yml`, started by hand); the files are attached to the run.
+
+The version is set in `desktopApp/build.gradle.kts`. Raise it for every release, or Windows won't replace the installed one.
+
 ## Tests
 
 ```bash
 ./gradlew :shared:testDebugUnitTest        # JVM/Android unit tests
+./gradlew :shared:desktopTest              # same tests on the desktop target, plus its own
 ./gradlew :shared:iosSimulatorArm64Test    # same tests on the iOS simulator target (Apple silicon Mac)
 ```
 

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +63,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.core.ui.components.breathing
 import app.thraize.nori.core.ui.icons.NoriIcons
@@ -178,6 +180,7 @@ fun PageImage(
     val c = Nori.colors
     // Scroll mode reserves a slot per page (exact once its aspect is known); paged modes fill their space.
     val exact = fillWidth && slotAspect != null && slotAspect > 0f
+    val desktop = LocalDesktop.current
     val slot = when {
         exact -> Modifier.fillMaxWidth().aspectRatio(1f / slotAspect!!)
         fillWidth -> Modifier.fillMaxWidth().height(480.dp)
@@ -230,22 +233,23 @@ fun PageImage(
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val slotAspect = maxHeight / maxWidth
                     // A long webtoon strip would shrink to a sliver if fitted: fill the width and scroll instead.
-                    val longStrip = allowScroll && (aspect > slotAspect * 1.7f || (sizePx?.aspect ?: 0f) > slotAspect * 1.7f)
+                    val longStrip = allowScroll && scrollsInSlot(maxOf(aspect, sizePx?.aspect ?: 0f), slotAspect, desktop)
                     // Taller than a GPU texture: decode it in bands so it keeps its full detail (shrinking it to fit looks blurry).
                     val tiled = longStrip && sizePx != null && sizePx.height > TILE_PAGES_ABOVE_PX && sizePx.width > 0
+                    val column = if (desktop) Modifier.widthIn(max = STRIP_COLUMN) else Modifier
                     if (tiled && sizePx != null) {
-                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            TiledStrip(state.path, sizePx, filter, onLoaded = { loaded = true })
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+                            Box(column) { TiledStrip(state.path, sizePx, filter, onLoaded = { loaded = true }) }
                         }
                     } else if (longStrip) {
-                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                             AsyncImage(
                                 model = request,
                                 contentDescription = null,
                                 contentScale = ContentScale.FillWidth,
                                 colorFilter = filter,
                                 onSuccess = onSuccess,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = column.fillMaxWidth(),
                             )
                         }
                     } else {
@@ -316,6 +320,9 @@ fun PageLoading(index: Int, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** How wide a single column of pages gets in a computer window (pages side by side get twice this). */
+val STRIP_COLUMN = 820.dp
 
 /** A small preview of a page for the page selector (just a number until the page has loaded). */
 @Composable

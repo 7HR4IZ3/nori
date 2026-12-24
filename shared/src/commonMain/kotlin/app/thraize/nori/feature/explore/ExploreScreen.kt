@@ -1,10 +1,11 @@
 package app.thraize.nori.feature.explore
 
+import app.thraize.nori.core.ui.leaveOnEscape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,9 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -32,6 +31,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.border
+import app.thraize.nori.core.ui.PlatformBackHandler
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
+import app.thraize.nori.core.ui.components.SheetLayer
+import app.thraize.nori.core.ui.components.LazyRow
 import app.thraize.nori.domain.SourceKind
 import app.thraize.nori.core.ui.HideDockWhile
 import app.thraize.nori.core.ui.components.PullToRefresh
@@ -41,8 +45,6 @@ import app.thraize.nori.core.ui.components.SourceMenuDivider
 import app.thraize.nori.core.ui.components.SourceMenuRow
 import app.thraize.nori.core.ui.components.SourceSelectorButton
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.text.KeyboardActions
@@ -62,7 +64,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -71,7 +72,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.MangaCard
-import app.thraize.nori.core.ui.components.NoriSheet
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.core.ui.components.RoundIconButton
 import app.thraize.nori.core.ui.components.breathing
@@ -86,7 +86,8 @@ import org.koin.compose.viewmodel.koinViewModel
 fun ExploreScreen(
     modifier: Modifier = Modifier,
     viewModel: ExploreViewModel = koinViewModel(),
-    focusSearch: Boolean = false,
+    /** Above zero when the search field should have the keyboard; a higher number asks again. */
+    focusSearch: Int = 0,
     onOpenManga: (Manga) -> Unit = {},
     onOpenGenres: () -> Unit = {},
     /** Bumped by a quick action ("Surprise me" from the home screen) to roll the dice. */
@@ -97,11 +98,12 @@ fun ExploreScreen(
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val gridState = rememberLazyGridState()
+    val placeholders = if (Desk.roomy) 24 else 9
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val haptics = rememberHaptics()
 
-    LaunchedEffect(focusSearch) { if (focusSearch) runCatching { focus.requestFocus() } }
+    LaunchedEffect(focusSearch) { if (focusSearch > 0) runCatching { focus.requestFocus() } }
     // A link pasted into the search field resolves to a title: open it.
     LaunchedEffect(viewModel) { viewModel.openTitle.collect { focusManager.clearFocus(); onOpenManga(it) } }
 
@@ -141,6 +143,7 @@ fun ExploreScreen(
 
     var showFilters by remember { mutableStateOf(false) }
     var showSources by remember { mutableStateOf(false) }
+    PlatformBackHandler(showSources) { showSources = false }
     // The filter sheet has an Apply button at the bottom, exactly where the dock sits: tuck the dock away.
     HideDockWhile(showFilters)
     // Genre filters, sorting and year are MangaDex's; they only apply while MangaDex is part of the search.
@@ -156,16 +159,18 @@ fun ExploreScreen(
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Desk.gutter, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SearchField(
-                value = ui.query,
-                onValueChange = viewModel::setQuery,
-                focus = focus,
-                modifier = Modifier.weight(1f),
-            )
+            Box(Modifier.weight(1f)) {
+                SearchField(
+                    value = ui.query,
+                    onValueChange = viewModel::setQuery,
+                    focus = focus,
+                    modifier = if (Desk.roomy) Modifier.widthIn(max = 720.dp) else Modifier,
+                )
+            }
             SourceSelectorButton(
                 contentDescription = "Choose sources",
                 count = ui.scope.size,
@@ -201,7 +206,7 @@ fun ExploreScreen(
         // Recent searches: one tap runs it again. Only while the field is empty.
         if (ui.query.isEmpty() && ui.history.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -234,7 +239,7 @@ fun ExploreScreen(
             }
         }
         if (dexInScope) LazyRow(
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
+            contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 2.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "filters") {
@@ -280,15 +285,15 @@ fun ExploreScreen(
 
         when {
             ui.loading -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(104.dp),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 140.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                columns = Desk.covers(),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 18.dp, bottom = Desk.bottomRoom),
+                horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
+                verticalArrangement = Arrangement.spacedBy(Desk.rowGap),
                 userScrollEnabled = false,
             ) {
-                items(9) { i ->
+                items(placeholders) { i ->
                     Box(
-                        Modifier.fillMaxWidth().height(170.dp).breathing()
+                        Modifier.fillMaxWidth().then(if (Desk.roomy) Modifier.aspectRatio(2f / 3f) else Modifier.height(170.dp)).breathing()
                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
                             .background(c.pastels[i % c.pastels.size]),
                     )
@@ -308,12 +313,12 @@ fun ExploreScreen(
                 hint = "Try a different title or sort.",
                 modifier = Modifier.padding(top = 60.dp),
             )
-            else -> LazyVerticalGrid(
+            else -> Box(Modifier.fillMaxSize()) { LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(104.dp),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 140.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                columns = Desk.covers(),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 18.dp, bottom = Desk.bottomRoom),
+                horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
+                verticalArrangement = Arrangement.spacedBy(Desk.rowGap),
             ) {
                 items(ui.items, key = { it.id }) { manga ->
                     MangaCard(manga, ui.stats[manga.id], modifier = Modifier.animateItem(), onClick = {
@@ -329,20 +334,11 @@ fun ExploreScreen(
                     }
                 }
             }
+            PageScrollbar(gridState) }
         }
     }
 
         // Filter sheet: dim the results, slide the panel up.
-        AnimatedVisibility(showFilters, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        showFilters = false
-                    },
-            )
-        }
         // Source scope menu, under the search bar's right edge.
         AnimatedVisibility(showSources, enter = fadeIn(), exit = fadeOut()) {
             Box(
@@ -353,7 +349,7 @@ fun ExploreScreen(
         }
         AnimatedVisibility(
             showSources,
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 76.dp, end = 24.dp),
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 76.dp, end = Desk.gutter),
             enter = fadeIn() + scaleIn(transformOrigin = TransformOrigin(1f, 0f), initialScale = 0.9f),
             exit = fadeOut(),
         ) {
@@ -379,12 +375,7 @@ fun ExploreScreen(
                 )
             }
         }
-        AnimatedVisibility(
-            showFilters,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
+        SheetLayer(showFilters, onDismiss = { showFilters = false }) {
             ExploreFilterSheet(
                     onDismiss = { showFilters = false },
                     initial = ui.filters,
@@ -414,7 +405,7 @@ private fun SearchField(
     Row(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(if (Desk.roomy) 46.dp else 54.dp)
             .clip(CircleShape)
             .background(c.surface)
             .padding(horizontal = 18.dp),
@@ -441,7 +432,7 @@ private fun SearchField(
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).leaveOnEscape(),
             )
         }
         if (value.isNotEmpty()) {

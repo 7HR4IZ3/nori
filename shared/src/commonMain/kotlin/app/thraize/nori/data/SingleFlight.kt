@@ -2,10 +2,12 @@ package app.thraize.nori.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Runs one piece of work per key at a time. Callers that ask for the same key while it is running wait for that one
@@ -40,16 +42,13 @@ class SingleFlight<K : Any, V : Any> {
                 }
             }
             val flight = mine!!
-            try {
-                val value = block()
-                flight.complete(value)
-                return value
-            } catch (e: Throwable) {
-                flight.completeExceptionally(e)
-                throw e
-            } finally {
-                lock.withLock { running.remove(key) }
-            }
+            val outcome = runCatching { block() }
+            // Forget this run before telling anyone it ended. A waiter can carry on right inside `complete`, and one that found the
+            // ended run still listed would ask it again and again, on the main thread for good. Not cancellable, or a cancelled
+            // caller could leave its run listed for ever.
+            withContext(NonCancellable) { lock.withLock { running.remove(key) } }
+            outcome.fold(flight::complete, flight::completeExceptionally)
+            return outcome.getOrThrow()
         }
     }
 }

@@ -10,7 +10,7 @@ Follow [docs/getting-started.md](docs/getting-started.md). You need JDK 21, the 
 
 1. Branch from `main`: `git switch -c feature/short-name`.
 2. Make a focused change. Don't mix refactors with behaviour changes.
-3. Run the tests: `./gradlew :shared:testDebugUnitTest`.
+3. Run the tests: `./gradlew :shared:testDebugUnitTest`, and `./gradlew :shared:desktopTest` if you touched anything the desktop app uses.
 4. Open a pull request describing what changed and why. For UI changes, include screenshots from Android and, if you can, iOS.
 
 ## Code guidelines

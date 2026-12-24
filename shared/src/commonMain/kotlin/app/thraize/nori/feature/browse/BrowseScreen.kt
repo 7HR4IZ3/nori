@@ -1,5 +1,6 @@
 package app.thraize.nori.feature.browse
 
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -42,6 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.PlatformBackHandler
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
+import app.thraize.nori.core.ui.components.LazyRow
 import app.thraize.nori.core.nav.BrowseSpec
 import app.thraize.nori.core.ui.HideDockWhile
 import app.thraize.nori.core.ui.components.PullToRefresh
@@ -77,7 +80,9 @@ fun BrowseScreen(
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val gridState = rememberLazyGridState()
+    val placeholders = if (Desk.roomy) 24 else 9
     var showSources by remember { mutableStateOf(false) }
+    PlatformBackHandler(showSources) { showSources = false }
     HideDockWhile(showSources)
 
     // Reaching the last few titles asks for the next page, and keeps asking until the sources run out.
@@ -96,7 +101,7 @@ fun BrowseScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = if (Desk.roomy) Desk.gutter else 16.dp, end = Desk.gutter, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -119,7 +124,7 @@ fun BrowseScreen(
 
             if (viewModel.sorts.size > 1) {
                 LazyRow(
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 14.dp),
+                    contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 2.dp, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(viewModel.sorts.size) { i ->
@@ -141,15 +146,15 @@ fun BrowseScreen(
 
             when {
                 ui.loading -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(104.dp),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 140.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    columns = Desk.covers(),
+                    contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 18.dp, bottom = Desk.bottomRoom),
+                    horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
+                    verticalArrangement = Arrangement.spacedBy(Desk.rowGap),
                     userScrollEnabled = false,
                 ) {
-                    items(9) { i ->
+                    items(placeholders) { i ->
                         Box(
-                            Modifier.fillMaxWidth().height(170.dp).breathing()
+                            Modifier.fillMaxWidth().then(if (Desk.roomy) Modifier.aspectRatio(2f / 3f) else Modifier.height(170.dp)).breathing()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(c.pastels[i % c.pastels.size]),
                         )
@@ -169,12 +174,12 @@ fun BrowseScreen(
                     hint = "No titles found in the chosen sources.",
                     modifier = Modifier.padding(top = 60.dp),
                 )
-                else -> LazyVerticalGrid(
+                else -> Box(Modifier.fillMaxSize()) { LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(104.dp),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 140.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    columns = Desk.covers(),
+                    contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 18.dp, bottom = Desk.bottomRoom),
+                    horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
+                    verticalArrangement = Arrangement.spacedBy(Desk.rowGap),
                 ) {
                     items(ui.items, key = { it.id }) { manga ->
                         MangaCard(manga, ui.stats[manga.id], modifier = Modifier.animateItem(), onClick = { onOpenManga(manga) })
@@ -187,6 +192,7 @@ fun BrowseScreen(
                         }
                     }
                 }
+                PageScrollbar(gridState) }
             }
         }
 
@@ -200,7 +206,7 @@ fun BrowseScreen(
         }
         AnimatedVisibility(
             showSources,
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 24.dp),
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = Desk.gutter),
             enter = fadeIn() + scaleIn(transformOrigin = TransformOrigin(1f, 0f), initialScale = 0.9f),
             exit = fadeOut(),
         ) {

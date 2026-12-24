@@ -1,5 +1,7 @@
 package app.thraize.nori.core.ui.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.theme.Nori
 
 /** Soft round icon button with a gentle shadow. */
@@ -51,17 +54,20 @@ fun RoundIconButton(
     container: Color = Nori.colors.surface,
     tint: Color = Nori.colors.ink,
 ) {
+    val source = remember { MutableInteractionSource() }
+    Tooltip(contentDescription, source, modifier = modifier) {
     Box(
-        modifier
-            .size(44.dp)
+        Modifier
+            .size(if (LocalDesktop.current) 40.dp else 44.dp)
             .shadow(6.dp, CircleShape, ambientColor = Color.Transparent, spotColor = Nori.colors.ink.copy(alpha = 0.14f))
             .clip(CircleShape)
             .background(container)
             .border(1.dp, Nori.colors.hairline, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
+            .clickable(source, LocalIndication.current, role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(if (LocalDesktop.current) 20.dp else 22.dp))
+    }
     }
 }
 

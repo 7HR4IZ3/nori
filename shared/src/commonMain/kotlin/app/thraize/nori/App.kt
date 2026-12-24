@@ -1,9 +1,27 @@
 package app.thraize.nori
 
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import app.thraize.nori.feature.files.rememberImportPicker
+import app.thraize.nori.data.LibraryStore
+import app.thraize.nori.data.RecentStore
+import app.thraize.nori.core.util.AppCommands
+import app.thraize.nori.core.util.AppCommand
+import app.thraize.nori.core.ui.components.ContinueReading
+import app.thraize.nori.core.ui.components.NoriSidebar
+import app.thraize.nori.core.ui.components.sidebarWidth
+import app.thraize.nori.core.ui.trackPointer
+import app.thraize.nori.core.ui.PointerSpot
+import app.thraize.nori.core.ui.LocalPointerSpot
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.DockController
 import app.thraize.nori.core.ui.LocalTitleMenu
 import app.thraize.nori.core.ui.TitleMenuController
@@ -173,12 +191,17 @@ fun App() {
 
     NoriTheme(darkTheme = dark, noir = data.noir) {
         SystemBarsEffect(dark, followSystem = data.theme == ThemeMode.System)
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val desktop = LocalDesktop.current
+        val pointer = remember { PointerSpot() }
+        BoxWithConstraints(Modifier.fillMaxSize().then(if (desktop) Modifier.trackPointer(pointer) else Modifier)) {
+            // A window can be any shape: only its width decides whether the sidebar fits. A tablet has a short side.
+            val wide = if (desktop) maxWidth >= 720.dp else minOf(maxWidth, maxHeight) >= 600.dp
             CompositionLocalProvider(
                 LocalLandscape provides (maxWidth > maxHeight),
-                LocalWide provides (minOf(maxWidth, maxHeight) >= 600.dp),
+                LocalWide provides wide,
+                LocalPointerSpot provides pointer,
             ) {
-                NoriRoot()
+                NoriRoot(sidebar = if (desktop && wide) sidebarWidth(maxWidth) else 0.dp)
             }
             LockOverlay(appLock)
         }
@@ -187,9 +210,13 @@ fun App() {
 
 @OptIn(ExperimentalAnimationApi::class)
 @Composable
-private fun NoriRoot() {
+private fun NoriRoot(
+    /** How wide the computer app's sidebar is; 0 where there is none. */
+    sidebar: Dp,
+) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
-    var focusSearch by remember { mutableStateOf(false) }
+    // Goes up each time something asks for the search field, so asking again works while Explore is already open.
+    var searchTick by remember { mutableIntStateOf(0) }
     val tab = Tab.entries[tabIndex]
     val nav = remember { Navigator() }
     val homeListState = rememberLazyListState()
@@ -208,7 +235,7 @@ private fun NoriRoot() {
     val quickAction by QuickActions.pending.collectAsState()
     LaunchedEffect(quickAction) {
         val action = quickAction ?: return@LaunchedEffect
-        focusSearch = false
+        searchTick = 0
         when (action.kind) {
             QuickAction.Kind.Updates -> {
                 nav.stack.clear()
@@ -232,6 +259,34 @@ private fun NoriRoot() {
         QuickActions.consume()
     }
 
+    /** Goes to a tab from anywhere, leaving whatever was open over the tabs. Home again from Home goes back to its top. */
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    fun openTab(to: Tab) {
+        // A search box left behind would go on taking the keys.
+        focusManager.clearFocus()
+        if (to == tab && nav.stack.isEmpty() && to == Tab.Home) scope.launch { homeListState.animateScrollToItem(0) }
+        searchTick = 0
+        titleMenu.dismiss()
+        nav.stack.clear()
+        tabIndex = to.ordinal
+    }
+
+    val importFile = rememberImportPicker()
+    LaunchedEffect(Unit) {
+        AppCommands.requests.collect { command ->
+            when (command) {
+                is AppCommand.Open -> openTab(command.tab)
+                AppCommand.Search -> {
+                    val next = searchTick + 1
+                    openTab(Tab.Explore)
+                    searchTick = next
+                }
+                AppCommand.Import -> importFile()
+            }
+        }
+    }
+
     PlatformBackHandler(enabled = nav.stack.isNotEmpty()) { nav.pop() }
 
     // Tabs stay composed under any opened story or chapter, so you return exactly where you were.
@@ -241,20 +296,20 @@ private fun NoriRoot() {
             when (current) {
                 Tab.Home -> HomeScreen(
                     listState = homeListState,
-                    onSearchClick = { focusSearch = true; tabIndex = Tab.Explore.ordinal },
+                    onSearchClick = { searchTick++; tabIndex = Tab.Explore.ordinal },
                     onOpenOffline = { tabIndex = Tab.Offline.ordinal },
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onContinue = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
                     onOpenRail = { rail -> nav.push(railRoute(rail)) },
                     onOpenBrowse = { nav.push(Route.Browse(it)) },
-                    onOpenUpdates = { focusSearch = false; tabIndex = Tab.Updates.ordinal },
+                    onOpenUpdates = { searchTick = 0; tabIndex = Tab.Updates.ordinal },
                 )
                 Tab.Updates -> UpdatesScreen(
                     onOpenChapter = { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
                     onOpenManga = { nav.push(Route.Detail(it)) },
                 )
                 Tab.Explore -> ExploreScreen(
-                    focusSearch = focusSearch,
+                    focusSearch = searchTick,
                     onOpenManga = { nav.push(Route.Detail(it.id)) },
                     onOpenGenres = { nav.push(Route.GenreBrowser) },
                     surpriseSignal = surpriseTick,
@@ -285,12 +340,14 @@ private fun NoriRoot() {
         nav = nav,
         edgeSwipe = { it !is Route.Reader },
         base = {
-            Box(Modifier.fillMaxSize().background(Nori.colors.canvas).horizontalSafeArea()) {
-                if (wide) {
+            Box(Modifier.fillMaxSize().background(Nori.colors.canvas).padding(start = sidebar).horizontalSafeArea()) {
+                if (sidebar > 0.dp) {
+                    tabContent(Modifier.fillMaxSize())
+                } else if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         NoriRail(
                             selected = tab,
-                            onSelect = { focusSearch = false; tabIndex = it.ordinal },
+                            onSelect = { searchTick = 0; tabIndex = it.ordinal },
                             badges = if (downloading) setOf(Tab.Offline) else emptySet(),
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
@@ -322,7 +379,7 @@ private fun NoriRoot() {
                 if (!wide) {
                     BottomDock(
                         selected = tab,
-                        onSelect = { focusSearch = false; tabIndex = it.ordinal },
+                        onSelect = { searchTick = 0; tabIndex = it.ordinal },
                         badges = if (downloading) setOf(Tab.Offline) else emptySet(),
                         hidden = dockController.hidden,
                     )
@@ -330,6 +387,9 @@ private fun NoriRoot() {
             }
         },
     ) { route ->
+        // The sidebar stays beside everything but the reader, which has the whole window.
+        val beside = if (sidebar > 0.dp && route !is Route.Reader) Modifier.background(Nori.colors.canvas).padding(start = sidebar) else Modifier
+        Box(Modifier.fillMaxSize().then(beside)) {
         when (route) {
             is Route.Detail -> DetailScreen(
                 mangaId = route.mangaId,
@@ -368,6 +428,22 @@ private fun NoriRoot() {
             is Route.DownloadQueue -> PushedScreen { DownloadQueueScreen(onBack = { nav.pop() }) }
             is Route.Settings -> PushedScreen { SettingsScreen(page = route.page, onBack = { nav.pop() }) }
         }
+        }
+    }
+
+    if (sidebar > 0.dp) {
+        val reading = nav.top is Route.Reader
+        val away by animateFloatAsState(if (reading) 1f else 0f, tween(180), label = "sidebar")
+        if (away < 1f) {
+            NoriSidebar(
+                width = sidebar,
+                selected = tab,
+                onSelect = ::openTab,
+                badges = if (downloading) setOf(Tab.Offline) else emptySet(),
+                continueReading = rememberContinueReading(progress) { mangaId, chapterId -> nav.push(Route.Reader(mangaId, chapterId)) },
+                modifier = Modifier.graphicsLayer { translationX = -size.width * away },
+            )
+        }
     }
 
     // An import started from anywhere reports here, so it survives leaving the screen that began it.
@@ -386,13 +462,33 @@ private fun NoriRoot() {
         Box(Modifier.fillMaxSize()) {
             BottomDock(
                 selected = tab,
-                onSelect = { focusSearch = false; nav.stack.clear(); tabIndex = it.ordinal },
+                onSelect = ::openTab,
                 badges = if (downloading) setOf(Tab.Offline) else emptySet(),
                 hidden = dockController.hidden,
             )
         }
     }
     }
+    }
+}
+
+/** The story read last, when the app still knows its cover: it was opened lately, kept or saved. */
+@Composable
+private fun rememberContinueReading(
+    progress: ProgressStore,
+    recent: RecentStore = koinInject(),
+    library: LibraryStore = koinInject(),
+    settings: Settings = koinInject(),
+    onRead: (mangaId: String, chapterId: String) -> Unit,
+): ContinueReading? {
+    val read by progress.progress.collectAsState()
+    val opened by recent.items.collectAsState()
+    val kept by library.items.collectAsState()
+    val data by settings.data.collectAsState()
+    return remember(read, opened, kept, data.noir) {
+        val (id, last) = read.entries.filter { settings.isVisible(it.key) }.maxByOrNull { it.value.sequence } ?: return@remember null
+        val manga = opened.firstOrNull { it.id == id } ?: kept.firstOrNull { it.id == id } ?: return@remember null
+        ContinueReading(manga, last.lastChapterLabel) { onRead(id, last.lastChapterId) }
     }
 }
 

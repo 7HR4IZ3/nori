@@ -1,5 +1,6 @@
 package app.thraize.nori.core.ui.components
 
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.pastelFor
+import coil3.size.Precision
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -35,6 +37,27 @@ fun CoverImage(
                 model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * A cover as a wash of color to sit behind something else. It is decoded only a few pixels wide and stretched, which
+ * looks like a heavy blur and costs nothing to draw.
+ */
+@Composable
+fun CoverWash(url: String?, seed: String, modifier: Modifier = Modifier) {
+    val context = LocalPlatformContext.current
+    Box(modifier.background(Nori.colors.pastelFor(seed))) {
+        if (url != null) {
+            AsyncImage(
+                // Its own cache key: the cover itself is in memory under the plain one, and would be used sharp.
+                model = ImageRequest.Builder(context).data(url).memoryCacheKey("wash:$url").precision(Precision.EXACT).size(16, 24).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize(),
             )
         }

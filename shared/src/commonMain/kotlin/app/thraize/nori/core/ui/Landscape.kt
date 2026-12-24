@@ -18,6 +18,12 @@ val LocalLandscape = staticCompositionLocalOf { false }
  */
 val LocalWide = staticCompositionLocalOf { false }
 
+/**
+ * True in the computer app, where the window is as wide as a landscape phone but sits at arm's length: pages are fitted
+ * whole instead of filling the width, and a strip keeps a readable column.
+ */
+val LocalDesktop = staticCompositionLocalOf { false }
+
 /** In landscape the notch sits on the left or right edge; keep content out from under it. */
 @Composable
 fun Modifier.horizontalSafeArea(): Modifier =

@@ -1,14 +1,8 @@
 package app.thraize.nori.feature.title
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,15 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.components.sheetIsMenu
+import app.thraize.nori.core.ui.components.SheetLayer
 import app.thraize.nori.core.nav.BrowseSpec
 import app.thraize.nori.core.ui.HideDockWhile
-import app.thraize.nori.core.ui.PlatformBackHandler
 import app.thraize.nori.core.ui.TitleMenuController
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.NoriSheet
@@ -90,26 +84,12 @@ fun TitleMenuLayer(
 ) {
     val shown = controller.title
     HideDockWhile(shown != null)
-    PlatformBackHandler(shown != null) { controller.dismiss() }
     // Kept after the title is gone so the sheet slides out with its content instead of collapsing.
     var last by remember { mutableStateOf<Manga?>(null) }
     if (shown != null) last = shown
 
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(shown != null, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { controller.dismiss() },
-            )
-        }
-        AnimatedVisibility(
-            shown != null,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
+        SheetLayer(shown != null, onDismiss = { controller.dismiss() }, atPointer = true) {
             last?.let { manga ->
                 TitleMenuSheet(
                     manga = manga,
@@ -170,9 +150,9 @@ private fun TitleMenuSheet(
     fun act(block: () -> Unit): () -> Unit = { onDismiss(); block() }
 
     NoriSheet(onDismiss = onDismiss) {
-        Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
-            // The cover, on its own at the top.
-            Box(
+        Column(if (sheetIsMenu) Modifier else Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
+            // The cover, on its own at the top. A menu beside the mouse is already next to it.
+            if (!sheetIsMenu) Box(
                 Modifier
                     .fillMaxWidth()
                     .height(240.dp)
@@ -195,7 +175,7 @@ private fun TitleMenuSheet(
                 color = c.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 14.dp),
+                modifier = if (sheetIsMenu) Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp) else Modifier.padding(top = 14.dp),
             )
             val sub = listOfNotNull(
                 manga.authors.takeIf { it.isNotEmpty() }?.joinToString(", "),
@@ -203,12 +183,12 @@ private fun TitleMenuSheet(
                 manga.year?.toString(),
             ).joinToString(" · ")
             if (sub.isNotEmpty()) {
-                Text(sub, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(sub, style = NoriType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp).padding(horizontal = if (sheetIsMenu) 12.dp else 0.dp))
             }
             // Tags are shortcuts: tap one for more of it, across every source.
             val tags = (manga.tags.filter { it.group.equals("genre", ignoreCase = true) } + manga.tags.filterNot { it.group.equals("genre", ignoreCase = true) })
                 .take(6)
-            if (tags.isNotEmpty()) {
+            if (tags.isNotEmpty() && !sheetIsMenu) {
                 FlowRow(
                     Modifier.padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

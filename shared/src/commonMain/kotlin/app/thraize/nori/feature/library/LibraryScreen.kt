@@ -1,8 +1,13 @@
 package app.thraize.nori.feature.library
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import app.thraize.nori.core.ui.PlatformBackHandler
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
+import app.thraize.nori.core.ui.components.LazyRow
 import app.thraize.nori.data.LibrarySort
 import app.thraize.nori.core.ui.components.SourceMenuRow
 import app.thraize.nori.core.ui.components.SourceMenu
@@ -11,30 +16,18 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import app.thraize.nori.core.ui.HideDockWhile
-import app.thraize.nori.core.ui.components.NoriSheet
-import app.thraize.nori.core.ui.components.OptionLabel
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.data.Shelf
 import app.thraize.nori.feature.files.rememberImportPicker
-import app.thraize.nori.data.ShelfData
 import app.thraize.nori.data.ShelfStore
 import app.thraize.nori.data.UnreadTracker
 import app.thraize.nori.data.unreadCount
@@ -49,8 +42,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -66,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.thraize.nori.core.config.NoriConfig
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.MangaCard
@@ -136,6 +126,7 @@ fun LibraryScreen(
         LibrarySort.Unread -> visible.sortedByDescending { unreadCount(chapterIds[it.id], progress[it.id]?.readChapterIds.orEmpty()) ?: -1 }
     }
     var showSort by remember { mutableStateOf(false) }
+    PlatformBackHandler(showSort) { showSort = false }
     // A filter whose last title was removed would leave an empty screen: fall back to everything.
     LaunchedEffect(items.size, shelfData) {
         val f = filter
@@ -152,7 +143,7 @@ fun LibraryScreen(
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 18.dp),
+                Modifier.fillMaxWidth().padding(start = Desk.gutter, end = Desk.gutter, top = 18.dp, bottom = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Library", style = NoriType.screenTitle, color = c.ink, modifier = Modifier.weight(1f))
@@ -173,7 +164,7 @@ fun LibraryScreen(
             }
             if (items.isNotEmpty()) {
                 LazyRow(
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 10.dp),
+                    contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "f-all") { FilterChip("All", filter == LibraryFilter.All) { filter = LibraryFilter.All } }
@@ -187,17 +178,19 @@ fun LibraryScreen(
                     }
                 }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(104.dp),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 140.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+            val gridState = rememberLazyGridState()
+            Box(Modifier.fillMaxSize()) { LazyVerticalGrid(
+                state = gridState,
+                columns = Desk.covers(),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 6.dp, bottom = Desk.bottomRoom),
+                horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
+                verticalArrangement = Arrangement.spacedBy(Desk.rowGap),
             ) {
                 if (bookmarks.isNotEmpty() && filter == LibraryFilter.All) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "bookmarks") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Bookmarks", style = NoriType.sectionTitle, color = c.ink)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(if (Desk.roomy) Desk.cardGap else 12.dp)) {
                                 items(bookmarks, key = { "${it.chapterId}:${it.page}" }) { b ->
                                     BookmarkCard(b) { onOpenBookmark(b) }
                                 }
@@ -230,6 +223,7 @@ fun LibraryScreen(
                     }
                 }
             }
+            PageScrollbar(gridState) }
         }
 
         AnimatedVisibility(showSort, enter = fadeIn(), exit = fadeOut()) {
@@ -241,7 +235,7 @@ fun LibraryScreen(
         }
         AnimatedVisibility(
             showSort,
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = 24.dp),
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 64.dp, end = Desk.gutter),
             enter = fadeIn() + scaleIn(transformOrigin = TransformOrigin(1f, 0f), initialScale = 0.9f),
             exit = fadeOut(),
         ) {
@@ -277,7 +271,7 @@ private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun BookmarkCard(bookmark: Bookmark, onClick: () -> Unit) {
     val c = Nori.colors
-    Column(Modifier.width(96.dp).clickable(role = Role.Button, onClick = onClick)) {
+    Column(Modifier.width(if (Desk.roomy) 116.dp else 96.dp).clickable(role = Role.Button, onClick = onClick)) {
         CoverImage(
             url = coverUrlOf(bookmark.mangaId, bookmark.coverFile, CoverSize.Thumb256),
             seed = bookmark.mangaId,

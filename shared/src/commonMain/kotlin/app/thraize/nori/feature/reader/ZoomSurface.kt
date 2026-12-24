@@ -45,6 +45,14 @@ class ZoomState {
         offset = clamp(offset + pan)
     }
 
+    /** Zooms so that the spot under [at] (from the surface's corner) stays under it. */
+    fun zoomAt(factor: Float, at: Offset) {
+        val before = scale
+        val spot = at - Offset(size.width / 2f, size.height / 2f) - offset
+        applyScale(scale * factor)
+        if (isZoomed) offset = clamp(at - Offset(size.width / 2f, size.height / 2f) - spot * (scale / before))
+    }
+
     fun panBy(delta: Offset) {
         offset = clamp(offset + delta)
     }

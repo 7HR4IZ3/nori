@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.Desk
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.PillButton
@@ -64,7 +65,7 @@ fun DownloadQueueScreen(
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = if (Desk.roomy) Desk.gutter else 16.dp, end = Desk.gutter, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -85,7 +86,7 @@ fun DownloadQueueScreen(
 
         if (ui.active.isNotEmpty()) {
             // Overall progress for the whole queue.
-            Box(Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(c.accentSoft)) {
+            Box(Modifier.padding(horizontal = Desk.gutter).fillMaxWidth().height(6.dp).clip(CircleShape).background(c.accentSoft)) {
                 Box(
                     Modifier
                         .fillMaxHeight()
@@ -95,7 +96,7 @@ fun DownloadQueueScreen(
                 )
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Desk.gutter, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -129,7 +130,7 @@ fun DownloadQueueScreen(
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 140.dp),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 2.dp, bottom = Desk.bottomRoom),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(ui.active, key = { it.chapter.id }) { item ->

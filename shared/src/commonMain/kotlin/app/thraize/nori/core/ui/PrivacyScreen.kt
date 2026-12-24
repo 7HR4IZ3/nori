@@ -5,6 +5,9 @@ package app.thraize.nori.core.ui
  * screenshots. Switched on with Noir mode (see `NoirMode`).
  */
 interface PrivacyScreen {
+    /** Whether this platform can do it at all; where it can't, the setting isn't shown. */
+    val supported: Boolean get() = true
+
     fun setCover(on: Boolean)
 }
 

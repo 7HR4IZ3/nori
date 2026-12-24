@@ -1,5 +1,18 @@
 package app.thraize.nori.feature.home
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import kotlin.math.roundToInt
@@ -11,11 +24,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import app.thraize.nori.core.ui.rememberHaptics
-import app.thraize.nori.data.NoirMode
-import kotlinx.coroutines.withTimeoutOrNull
+import app.thraize.nori.core.ui.components.TagChip
+import app.thraize.nori.core.ui.components.CoverWash
+import app.thraize.nori.core.ui.components.Wordmark
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
+import app.thraize.nori.core.ui.components.HorizontalPager
+import app.thraize.nori.core.ui.components.LazyRow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,10 +53,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -88,7 +104,6 @@ import app.thraize.nori.data.downloads.DownloadState
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.thraize.nori.core.nav.BrowseSpec
 import app.thraize.nori.core.util.timeAgo
-import app.thraize.nori.data.Settings
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.math.abs
@@ -132,13 +147,14 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize(),
         indicatorTop = 84.dp,
     ) {
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(bottom = 140.dp),
+        contentPadding = PaddingValues(bottom = Desk.bottomRoom),
     ) {
         stickyHeader(key = "sticky") {
-            StickyBar(
+            if (Desk.roomy) DeskBar(stuck, downloading, onSearchClick, viewModel::refresh, onOpenOffline) else StickyBar(
                 stuck = stuck,
                 canContinue = lastRead != null,
                 downloading = downloading,
@@ -153,7 +169,9 @@ fun HomeScreen(
         when {
             state.hero.isNotEmpty() || state.sections.isNotEmpty() -> {
                 if (state.hero.isNotEmpty()) {
-                    item(key = "hero") { HeroCarousel(state.hero, state.stats, onOpenManga) }
+                    item(key = "hero") {
+                        if (Desk.roomy) HeroBanner(state.hero, state.stats, onOpenManga) else HeroCarousel(state.hero, state.stats, onOpenManga)
+                    }
                 }
                 items(state.sections, key = { it.id }) { section ->
                     when (section) {
@@ -187,44 +205,8 @@ fun HomeScreen(
             }
         }
     }
+    PageScrollbar(listState)
     }
-}
-
-/** How long the wordmark has to be held to flip Noir mode. */
-private const val NOIR_HOLD_MS = 3_000L
-
-@Composable
-private fun Wordmark(modifier: Modifier = Modifier) {
-    val c = Nori.colors
-    val settings: Settings = koinInject()
-    val noirMode: NoirMode = koinInject()
-    val haptics = rememberHaptics()
-    val noir by settings.noir.collectAsState(settings.current.noir)
-    // A hidden switch: hold the wordmark for a few seconds to turn Noir mode on, and again to turn it off. Only a buzz
-    // answers it, no text.
-    Row(
-        modifier.pointerInput(Unit) {
-            detectTapGestures(
-                onPress = {
-                    val stillHeld = withTimeoutOrNull(NOIR_HOLD_MS) { tryAwaitRelease() } == null
-                    if (stillHeld) {
-                        if (noirMode.active) noirMode.deactivate() else noirMode.activate()
-                        haptics.soft()
-                        tryAwaitRelease() // one hold is one switch
-                    }
-                },
-            )
-        },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (noir) "noir" else "nori", style = NoriType.wordmark, color = c.ink)
-        Box(
-            Modifier
-                .padding(start = 3.dp, top = 14.dp)
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(c.accent),
-        )
     }
 }
 
@@ -243,7 +225,7 @@ private fun OfflineStrip(offline: List<SourceKind>, onRetry: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 6.dp)
+            .padding(horizontal = Desk.gutter, vertical = 6.dp)
             .clip(CircleShape)
             .background(c.surface)
             .border(1.dp, c.hairline, CircleShape)
@@ -287,7 +269,7 @@ private fun StickyBar(
             .statusBarsPadding(),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Desk.gutter, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -385,7 +367,130 @@ private fun SearchPill(stuck: Boolean, onSearch: () -> Unit, modifier: Modifier 
     }
 }
 
+/** The bar over Home on a computer. The sidebar already has the name and what to continue, so this is search and tools. */
+@Composable
+private fun DeskBar(stuck: Boolean, downloading: Boolean, onSearch: () -> Unit, onRefresh: () -> Unit, onOffline: () -> Unit) {
+    val c = Nori.colors
+    val alpha by animateFloatAsState(if (stuck) 0.97f else 0f, tween(200), label = "barAlpha")
+    Row(
+        Modifier.fillMaxWidth().background(c.canvas.copy(alpha = alpha)).padding(horizontal = Desk.gutter, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(CircleShape)
+                .background(c.surface)
+                .border(1.dp, c.hairline, CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Search", onClick = onSearch)
+                .padding(start = 14.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(NoriIcons.Search, null, tint = c.inkSoft, modifier = Modifier.size(17.dp))
+            Text("Search stories", style = NoriType.caption, color = c.inkSoft, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(
+                "Ctrl K",
+                style = NoriType.small,
+                color = c.inkSoft,
+                modifier = Modifier.clip(CircleShape).background(c.canvas).padding(horizontal = 9.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (downloading) RoundIconButton(NoriIcons.Download, "Downloading", onOffline, tint = c.accent)
+        RoundIconButton(NoriIcons.Refresh, "Refresh", onRefresh)
+    }
+}
+
 // region Hero
+
+private val BANNER_HEIGHT = 380.dp
+
+/**
+ * The same stories as [HeroCarousel], for a window much wider than a cover: the cover is shown whole, beside what the
+ * story is about, on a wash of its own colors.
+ */
+@Composable
+private fun HeroBanner(items: List<Manga>, stats: Map<String, MangaStats>, onOpen: (Manga) -> Unit) {
+    val pager = rememberPagerState(pageCount = { items.size })
+    val scope = rememberCoroutineScope()
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    fun turn(by: Int) {
+        scope.launch { pager.animateScrollToPage((pager.currentPage + by).mod(items.size), animationSpec = tween(420)) }
+    }
+    // The stories arrive a source at a time: start over at the first one, unless the mouse is already on the banner.
+    LaunchedEffect(items.first().id) { if (!hovered) pager.requestScrollToPage(0) }
+    // It moves on by itself, but never while the mouse is on it.
+    LaunchedEffect(pager.settledPage, hovered) {
+        if (!hovered && items.size > 1) {
+            delay(BANNER_REST_MS)
+            turn(1)
+        }
+    }
+    Column(Modifier.padding(top = 4.dp)) {
+        Box(Modifier.padding(horizontal = Desk.gutter).fillMaxWidth().height(BANNER_HEIGHT).clip(RoundedCornerShape(24.dp)).hoverable(source)) {
+            HorizontalPager(state = pager, key = { items[it].id }, modifier = Modifier.fillMaxSize()) { page ->
+                BannerPage(items[page], stats[items[page].id]) { onOpen(items[page]) }
+            }
+            if (items.size > 1) {
+                Row(Modifier.align(Alignment.BottomEnd).padding(18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RoundIconButton(NoriIcons.ChevronLeft, "Previous", { turn(-1) })
+                    RoundIconButton(NoriIcons.ChevronRight, "Next", { turn(1) })
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PagerDots(pager)
+    }
+}
+
+private const val BANNER_REST_MS = 9_000L
+
+@Composable
+private fun BannerPage(manga: Manga, stats: MangaStats?, onClick: () -> Unit) {
+    val c = Nori.colors
+    Box(Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Hand).clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)) {
+        CoverWash(manga.coverUrl(CoverSize.Thumb256), manga.id, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(c.surface.copy(alpha = 0.9f), c.surface.copy(alpha = 0.72f), c.surface.copy(alpha = 0.35f)))))
+        Row(Modifier.fillMaxSize().padding(28.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+            val shape = RoundedCornerShape(16.dp)
+            CoverImage(
+                url = manga.coverUrl(CoverSize.Medium512),
+                seed = manga.id,
+                contentDescription = manga.title,
+                modifier = Modifier.fillMaxHeight().aspectRatio(2f / 3f).shadow(18.dp, shape, spotColor = Color.Black.copy(alpha = 0.5f)).clip(shape),
+            )
+            Column(Modifier.weight(1f).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(manga.title, style = NoriType.screenTitle.copy(lineHeight = 36.sp), color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SourceIcon(manga.source, size = 18.dp)
+                    if (manga.authors.isNotEmpty()) Text(manga.authors.take(2).joinToString(", "), style = NoriType.caption, color = c.ink, maxLines = 1)
+                    stats?.rating?.let { StatChip(NoriIcons.Star, ratingText(it), c.star) }
+                    stats?.follows?.let { StatChip(NoriIcons.Heart, compactCount(it), c.statusCancelled) }
+                    StatusDot(manga.status)
+                }
+                if (manga.description.isNotBlank()) {
+                    Text(
+                        manga.description.trim(),
+                        style = NoriType.body,
+                        color = c.ink.copy(alpha = 0.82f),
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 640.dp),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    manga.tags.take(4).forEach { TagChip(it.name, c.pastels[(it.id.hashCode() and Int.MAX_VALUE) % c.pastels.size]) }
+                }
+                PillButton(onClick = onClick, text = "Open", icon = NoriIcons.Play, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
 
 @Composable
 private fun HeroCarousel(
@@ -528,7 +633,7 @@ private fun SectionHeader(id: String, icon: ImageVector, label: String, onMore: 
     val c = Nori.colors
     val tint = c.pastels[(id.hashCode() and 0x7fffffff) % c.pastels.size]
     Row(
-        Modifier.padding(horizontal = 24.dp),
+        Modifier.padding(horizontal = Desk.gutter),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -567,14 +672,28 @@ private fun RailRow(rail: Rail, stats: Map<String, MangaStats>, onOpen: (Manga) 
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader(rail.id, rail.icon, rail.label, onMore)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            state = rememberRowState(rail.items.firstOrNull()?.id),
+            contentPadding = PaddingValues(horizontal = Desk.gutter, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
         ) {
             items(rail.items, key = { it.id }) { manga ->
-                MangaCard(manga, stats[manga.id], onClick = { onOpen(manga) }, modifier = Modifier.width(128.dp))
+                MangaCard(manga, stats[manga.id], onClick = { onOpen(manga) }, modifier = Modifier.width(Desk.railCard))
             }
         }
     }
+}
+
+/**
+ * A row's titles arrive a source at a time, and each arrival can go in front of what is already there. The list holds on to
+ * the title it was showing, so without this a row nobody touched ends up scrolled away from its start.
+ */
+@Composable
+private fun rememberRowState(first: String?): LazyListState {
+    val state = rememberLazyListState()
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(state) { snapshotFlow { state.isScrollInProgress }.first { it }; touched = true }
+    LaunchedEffect(first) { if (!touched) state.requestScrollToItem(0) }
+    return state
 }
 
 /** Stories you keep that have chapters you have not seen: tap one to read its newest. The arrow opens the Updates tab. */
@@ -583,15 +702,15 @@ private fun NewChaptersRow(items: List<NewChapter>, onRead: (mangaId: String, ch
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader("newchapters", NoriIcons.Updates, "New chapters for you", onMore)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = Desk.gutter, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(Desk.cardGap),
         ) {
             items(items, key = { it.manga.id }) { item ->
                 MangaCard(
                     manga = item.manga,
                     stats = null,
                     onClick = { onRead(item.manga.id, item.chapter.id) },
-                    modifier = Modifier.width(128.dp),
+                    modifier = Modifier.width(Desk.railCard),
                     // "Ch. 12 · 3h", with a count on the cover when several are new.
                     subtitle = listOfNotNull(item.chapter.label, timeAgo(item.chapter.publishedAt)).joinToString(" · "),
                     unread = item.count,
@@ -608,7 +727,7 @@ private fun ChipStrip(section: ChipsSection, onTap: (HomeChip) -> Unit) {
     Column(Modifier.padding(top = 22.dp)) {
         SectionHeader(section.id, section.icon, section.label)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = Desk.gutter, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(section.chips, key = { it.key }) { chip ->
@@ -640,8 +759,8 @@ private fun HeroSkeleton() {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 30.dp, vertical = 14.dp)
-            .height(if (LocalLandscape.current) 310.dp else 442.dp)
+            .padding(horizontal = if (Desk.roomy) Desk.gutter else 30.dp, vertical = if (Desk.roomy) 4.dp else 14.dp)
+            .height(if (Desk.roomy) BANNER_HEIGHT else if (LocalLandscape.current) 310.dp else 442.dp)
             .breathing()
             .clip(RoundedCornerShape(28.dp))
             .background(Nori.colors.pastels[1]),
@@ -654,20 +773,20 @@ private fun RailSkeleton() {
     Column(Modifier.padding(top = 22.dp)) {
         Box(
             Modifier
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = Desk.gutter)
                 .size(38.dp)
                 .breathing()
                 .clip(CircleShape)
                 .background(c.pastels[4]),
         )
         Row(
-            Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = Desk.gutter, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            repeat(3) { i ->
+            repeat(if (Desk.roomy) 10 else 3) { i ->
                 Box(
                     Modifier
-                        .width(128.dp)
+                        .width(Desk.railCard)
                         .aspectRatio(2f / 3f)
                         .breathing()
                         .clip(RoundedCornerShape(16.dp))

@@ -1,5 +1,9 @@
 package app.thraize.nori.feature.genre
 
+import app.thraize.nori.core.ui.leaveOnEscape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +48,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
 import app.thraize.nori.core.ui.components.EmptyState
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.core.ui.components.RoundIconButton
@@ -68,12 +74,13 @@ fun GenreBrowserScreen(
 ) {
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
+    val listState = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     val needle = query.trim().lowercase()
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(start = if (Desk.roomy) Desk.gutter else 16.dp, end = Desk.gutter, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -82,7 +89,7 @@ fun GenreBrowserScreen(
         }
 
         when {
-            ui.loading -> Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
+            ui.loading -> Column(Modifier.padding(horizontal = Desk.gutter, vertical = 4.dp)) {
                 Box(Modifier.fillMaxWidth().height(46.dp).clip(CircleShape).background(c.surface))
                 Spacer(Modifier.height(18.dp))
                 repeat(4) { row ->
@@ -116,10 +123,12 @@ fun GenreBrowserScreen(
                             ?.let { TagGroup(g.title, it) }
                     }
                 }
+                Box(Modifier.fillMaxSize()) {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 140.dp),
+                    state = listState,
+                    contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 0.dp, bottom = Desk.bottomRoom),
                 ) {
-                    item(key = "filter") { FilterField(query, onChange = { query = it }, modifier = Modifier.padding(bottom = 20.dp)) }
+                    item(key = "filter") { FilterField(query, onChange = { query = it }, modifier = Modifier.padding(bottom = 20.dp).then(if (Desk.roomy) Modifier.widthIn(max = 460.dp) else Modifier)) }
 
                     if (groups.isEmpty()) {
                         item(key = "none") {
@@ -141,14 +150,18 @@ fun GenreBrowserScreen(
                                 Text("  ${group.tags.size}", style = NoriType.sectionTitle, color = c.inkSoft)
                             }
                             if (group.title == "Genres") {
-                                // Two columns of tiles, built as rows so the whole screen stays one lazy list.
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    group.tags.chunked(2).forEach { pair ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            pair.forEach { tag ->
-                                                GenreTile(tag, onClick = { onOpenTag(tag) }, modifier = Modifier.weight(1f))
+                                // Two columns of tiles (more in a wide window), built as rows so the whole screen stays one lazy list.
+                                val roomy = Desk.roomy
+                                BoxWithConstraints {
+                                    val columns = if (roomy) (maxWidth / 210.dp).toInt().coerceAtLeast(2) else 2
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        group.tags.chunked(columns).forEach { line ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                line.forEach { tag ->
+                                                    GenreTile(tag, onClick = { onOpenTag(tag) }, modifier = Modifier.weight(1f))
+                                                }
+                                                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                                             }
-                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -162,6 +175,8 @@ fun GenreBrowserScreen(
                             }
                         }
                     }
+                }
+                PageScrollbar(listState)
                 }
             }
         }
@@ -247,7 +262,7 @@ private fun FilterField(value: String, onChange: (String) -> Unit, modifier: Mod
                 cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().leaveOnEscape(),
             )
         }
         if (value.isNotEmpty()) {

@@ -31,6 +31,7 @@ Current version: **0.1.0**.
 **Platform**
 - Android background downloads, bundled new-chapter alerts and a home-screen widget
 - iOS background downloads, Siri/Shortcuts actions and quick actions
+- **Windows and Linux app**: portable builds from any system, installers from their own, a layout of its own with a sidebar and right-click menus, keyboard and mouse control
 - Light and dark themes, app icon, reading stats with a yearly recap
 
 ## Not yet
@@ -41,6 +42,9 @@ Current version: **0.1.0**.
 | iOS new-chapter checks for non-MangaDex sources | Currently MangaDex only |
 | iOS home-screen widget | Needs App Groups, so a paid developer account |
 | iOS volume-key page turning | Code and diagnostics are in; the key events did not reach the reader on the test iPhone |
+| Desktop: a check on a real Windows machine | Runs on macOS and Linux; the Windows build has not been started on Windows yet |
+| Desktop: trained panel detector | LiteRT has no desktop build for the JVM; needs the model in another format (ONNX) |
+| Desktop: signing, background new-chapter alerts | An unsigned `Nori.exe` triggers SmartScreen |
 | Web build | Compose for Web is possible; sources need a proxy because they do not allow browser requests |
 | MANGA Plus genre browse, page counts | Only relevant if the source is re-enabled |
 | Tests for `DownloadManager` and drag-select | |

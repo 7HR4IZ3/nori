@@ -1,5 +1,8 @@
 package app.thraize.nori.feature.updates
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,8 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -35,7 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.PageScrollbar
+import app.thraize.nori.core.ui.Desk
 import app.thraize.nori.core.ui.components.PullToRefresh
 import app.thraize.nori.core.ui.components.CoverImage
 import app.thraize.nori.core.ui.components.EmptyState
@@ -65,6 +68,7 @@ fun UpdatesScreen(
     val ui by viewModel.state.collectAsState()
     val c = Nori.colors
     val sections = remember(ui.items) { groupUpdates(ui.items, today()) }
+    val gridState = rememberLazyGridState()
     val newCount = remember(ui.items) { ui.items.count { it.isNew } }
 
     PullToRefresh(
@@ -75,7 +79,7 @@ fun UpdatesScreen(
     ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 16.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Desk.gutter).padding(top = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -123,12 +127,15 @@ fun UpdatesScreen(
                 tint = c.pastels[1],
                 modifier = Modifier.padding(top = 70.dp),
             )
-            else -> LazyColumn(
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 140.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            else -> Box(Modifier.fillMaxSize()) { LazyVerticalGrid(
+                state = gridState,
+                columns = Desk.wideCards(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = Desk.gutter, end = Desk.gutter, top = 2.dp, bottom = Desk.bottomRoom),
+                verticalArrangement = Arrangement.spacedBy(if (Desk.roomy) 14.dp else 10.dp),
             ) {
                 sections.forEach { section ->
-                    item(key = "h-${section.label}") {
+                    item(key = "h-${section.label}", span = { GridItemSpan(maxLineSpan) }) {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -147,6 +154,7 @@ fun UpdatesScreen(
                     }
                 }
             }
+            PageScrollbar(gridState) }
         }
     }
     }
@@ -244,7 +252,7 @@ private fun ChapterChip(label: String, isNew: Boolean, primary: Boolean, onClick
 private fun UpdatesSkeleton() {
     val c = Nori.colors
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Desk.gutter, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.padding(start = 4.dp, bottom = 2.dp).width(90.dp).height(16.dp).breathing().clip(CircleShape).background(c.pastels[4]))

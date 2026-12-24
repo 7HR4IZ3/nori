@@ -2,6 +2,7 @@ package app.thraize.nori.core.nav
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,7 +29,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.thraize.nori.core.ui.LocalDesktop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -42,6 +45,9 @@ import kotlin.math.abs
  *
  * Every screen in the stack stays composed, so going back returns to exactly where you were.
  *
+ * On a computer a screen fades in with a small rise instead: a slide the width of a monitor is slow to watch, and there is
+ * no finger for it to follow.
+ *
  * @param base what's under the whole stack (the tabs).
  * @param edgeSwipe whether a route accepts the edge swipe (off where the left edge has its own job,
  *   like turning pages in the reader).
@@ -54,6 +60,8 @@ fun StackHost(
     screen: @Composable (Route) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val desktop = LocalDesktop.current
+    val rise = with(LocalDensity.current) { RISE.toPx() }
     /** How far the top screen is pushed off to the right, in px (0 = fully shown). */
     val offset = remember { Animatable(0f) }
     /** What's rendered: follows [Navigator.stack], but keeps a leaving screen until its exit finishes. */
@@ -68,10 +76,10 @@ fun StackHost(
             target.size > before.size -> { // opened a screen: slide it in
                 shown = target
                 offset.snapTo(width)
-                offset.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f))
+                offset.animateTo(0f, if (desktop) tween(FADE_MS) else spring(dampingRatio = 1f, stiffness = 420f))
             }
             target.size < before.size -> { // went back: slide the top out, then drop it
-                offset.animateTo(width, spring(dampingRatio = 1f, stiffness = 520f))
+                offset.animateTo(width, if (desktop) tween(FADE_MS) else spring(dampingRatio = 1f, stiffness = 520f))
                 shown = target
                 offset.snapTo(0f)
             }
@@ -97,13 +105,21 @@ fun StackHost(
                     .graphicsLayer {
                         when {
                             n == 0 -> Unit
+                            desktop -> {
+                                if (isTop) {
+                                    alpha = 1f - gone
+                                    translationY = rise * gone
+                                } else if (!underTop || gone == 0f) {
+                                    alpha = 0f
+                                }
+                            }
                             isTop -> translationX = offset.value
                             underTop -> translationX = -w * PARALLAX * (1f - gone)
                             else -> alpha = 0f // fully covered: don't bother drawing
                         }
                     }
                     .then(
-                        if (isTop && n > 0) {
+                        if (isTop && n > 0 && !desktop) {
                             Modifier.drawBehind {
                                 // Soft shadow along the left edge of the sliding screen.
                                 val s = 18.dp.toPx()
@@ -120,7 +136,7 @@ fun StackHost(
                     ),
             ) {
                 content()
-                if (underTop && n > 0) {
+                if (underTop && n > 0 && !desktop) {
                     // The screen beneath dims slightly while it's covered.
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = DIM * (1f - gone))))
                 }
@@ -136,7 +152,7 @@ fun StackHost(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (top && edgeSwipe(route)) {
+                                if (top && !desktop && edgeSwipe(route)) {
                                     Modifier.pointerInput(route) {
                                         val edge = EDGE.toPx()
                                         val slop = viewConfiguration.touchSlop
@@ -184,6 +200,8 @@ fun StackHost(
 }
 
 private val EDGE = 24.dp
+private val RISE = 10.dp
+private const val FADE_MS = 150
 private const val PARALLAX = 0.3f
 private const val DIM = 0.12f
 private const val COMMIT = 0.35f

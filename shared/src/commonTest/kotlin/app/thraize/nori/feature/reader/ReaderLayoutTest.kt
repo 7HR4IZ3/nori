@@ -2,6 +2,7 @@ package app.thraize.nori.feature.reader
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ReaderLayoutTest {
@@ -80,5 +81,19 @@ class ReaderLayoutTest {
     fun aWidePageBeforeAPairStaysAloneAndPairingResumesAfterIt() {
         val s = buildSpreads(total = 4, double = true, coverAlone = false, widePages = setOf(0))
         assertEquals(listOf(Spread(0, null), Spread(1, 2), Spread(3, null)), s)
+    }
+
+    @Test
+    fun aComputerWindowFitsOrdinaryPagesAndScrollsOnlyStrips() {
+        val wideWindow = 0.65f
+        assertTrue(scrollsInSlot(pageAspect = 1.45f, slotAspect = wideWindow, desktop = false)) // a phone on its side
+        assertFalse(scrollsInSlot(pageAspect = 1.45f, slotAspect = wideWindow, desktop = true))
+        assertTrue(scrollsInSlot(pageAspect = 6f, slotAspect = wideWindow, desktop = true))
+    }
+
+    @Test
+    fun aTallNarrowWindowStillFitsWhatAPhoneWould() {
+        assertFalse(scrollsInSlot(pageAspect = 3f, slotAspect = 2f, desktop = true))
+        assertTrue(scrollsInSlot(pageAspect = 3.5f, slotAspect = 2f, desktop = true))
     }
 }

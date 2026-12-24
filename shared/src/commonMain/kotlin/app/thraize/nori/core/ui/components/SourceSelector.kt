@@ -1,5 +1,8 @@
 package app.thraize.nori.core.ui.components
 
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.icons.NoriIcons
 import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.NoriType
@@ -46,14 +50,16 @@ fun SourceSelectorButton(
     icon: @Composable () -> Unit,
 ) {
     val c = Nori.colors
+    val source = remember { MutableInteractionSource() }
+    Tooltip(contentDescription, source, modifier = modifier) {
     Box(
-        modifier
-            .size(44.dp)
+        Modifier
+            .size(if (LocalDesktop.current) 40.dp else 44.dp)
             .shadow(6.dp, CircleShape, ambientColor = Color.Transparent, spotColor = c.ink.copy(alpha = 0.14f))
             .clip(CircleShape)
             .background(c.surface)
             .border(1.dp, c.hairline, CircleShape)
-            .clickable(role = Role.DropdownList, onClickLabel = contentDescription, onClick = onClick),
+            .clickable(source, LocalIndication.current, role = Role.DropdownList, onClickLabel = contentDescription, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         icon()
@@ -73,6 +79,7 @@ fun SourceSelectorButton(
             }
         }
     }
+    }
 }
 
 /** The popup behind [SourceSelectorButton]: a soft card with an optional small-caps label over its rows. */
@@ -83,7 +90,7 @@ fun SourceMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = Nori.colors
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(if (LocalDesktop.current) 16.dp else 22.dp)
     Column(
         modifier
             .width(236.dp)
@@ -118,11 +125,11 @@ fun SourceMenuRow(
     leading: @Composable () -> Unit,
 ) {
     val c = Nori.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(if (LocalDesktop.current) 10.dp else 16.dp)
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (LocalDesktop.current) (if (detail == null) 38.dp else 46.dp) else 48.dp)
             .clip(shape)
             .background(if (selected) c.accentSoft else Color.Transparent)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

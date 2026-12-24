@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.ui.rememberHaptics
 import app.thraize.nori.core.ui.theme.Nori
+import app.thraize.nori.core.util.ScreenRefresh
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,7 +52,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * until [refreshing] says the reload is done. Letting go early just puts it back.
  *
  * It only uses the drag the scrolling content could not use, so it never fights the list: the list scrolls normally
- * until it is at the very top, and only then does pulling further fill the ring.
+ * until it is at the very top, and only then does pulling further fill the ring. A mouse wheel never fills it, because
+ * there is nothing to let go of; a keyboard reloads through [ScreenRefresh].
  */
 @Composable
 fun PullToRefresh(
@@ -68,9 +71,20 @@ fun PullToRefresh(
     var pull by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
     val refreshingNow by rememberUpdatedState(refreshing)
     val onRefreshNow by rememberUpdatedState(onRefresh)
     val enabledNow by rememberUpdatedState(enabled)
+
+    DisposableEffect(Unit) {
+        val unregister = ScreenRefresh.register {
+            if (enabledNow && !busy) {
+                busy = true
+                onRefreshNow()
+            }
+        }
+        onDispose { unregister() }
+    }
 
     // A reload shows its spinner for at least a moment, and until the screen says it has finished.
     LaunchedEffect(busy) {
@@ -99,7 +113,7 @@ fun PullToRefresh(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!enabledNow || busy || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                if (!enabledNow || busy || source != NestedScrollSource.UserInput || !pressed || available.y <= 0f) return Offset.Zero
                 setPull(pull + available.y * RESISTANCE)
                 return Offset(0f, available.y)
             }
@@ -122,7 +136,7 @@ fun PullToRefresh(
     val progress = if (busy) 1f else (pull / triggerPx).coerceIn(0f, 1f)
     val shown by animateFloatAsState(progress, if (dragging) snap() else spring(stiffness = 500f))
 
-    Box(modifier.nestedScroll(connection)) {
+    Box(modifier.trackPress { pressed = it }.nestedScroll(connection)) {
         content()
         if (shown > 0.01f) {
             val slide = with(LocalDensity.current) { 56.dp.toPx() }

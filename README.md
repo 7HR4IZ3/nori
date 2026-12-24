@@ -5,7 +5,7 @@
 <h1 align="center">Nori</h1>
 
 <p align="center">
-  A quiet, icon-first manga reader for Android and iOS.<br>
+  A quiet, icon-first manga reader for Android, iOS, Windows and Linux.<br>
   Many sources, one shelf. No accounts, no ads.
 </p>
 
@@ -14,12 +14,13 @@
   <img alt="Compose Multiplatform" src="https://img.shields.io/badge/Compose-Multiplatform-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
   <img alt="iOS 16+" src="https://img.shields.io/badge/iOS-16%2B-000000?logo=apple&logoColor=white">
+  <img alt="Windows and Linux" src="https://img.shields.io/badge/Desktop-Windows%20%7C%20Linux-5E5C64">
   <img alt="Status: early" src="https://img.shields.io/badge/status-early%20(0.1.0)-orange">
 </p>
 
 ---
 
-Nori is a manga reader built with **Kotlin Multiplatform** and **Compose Multiplatform**. Android and iOS share one codebase, including the UI. It pulls from several sources at once and shows them as a single catalogue. Your library, reading progress, history, settings and saved chapters stay on your device.
+Nori is a manga reader built with **Kotlin Multiplatform** and **Compose Multiplatform**. Android, iOS and the desktop app share one codebase, including the UI. It pulls from several sources at once and shows them as a single catalogue. Your library, reading progress, history, settings and saved chapters stay on your device.
 
 ## Contents
 
@@ -72,6 +73,7 @@ Nori is a manga reader built with **Kotlin Multiplatform** and **Compose Multipl
 **Platform touches**
 - Android: a Continue-reading home-screen widget, bundled new-chapter notifications (one per series) and app shortcuts.
 - iOS: Siri and Shortcuts actions (Continue reading, New chapters, Surprise me) and long-press quick actions.
+- Windows and Linux: a layout made for a window (sidebar, two-pane story and settings pages, right-click menus), keyboard and mouse control ([keys](docs/reader.md#keyboard-and-mouse)), full screen, files dropped on the window to import them, and one folder you can unpack and run.
 - Light, dark or system theme. The design uses a warm paper canvas, serif display type and hairline borders.
 - Mature content is hidden by default. Explicit 18+ titles are an opt-in in **You**.
 
@@ -109,6 +111,16 @@ cd iosApp && xcodegen generate && open iosApp.xcodeproj
 
 Set your own signing team first (`DEVELOPMENT_TEAM` in `iosApp/project.yml`). The full walkthrough, including JDK pinning and troubleshooting, is in [docs/getting-started.md](docs/getting-started.md).
 
+For Windows and Linux (built from any system, Mac included):
+
+```bash
+./gradlew :desktopApp:run                          # run it on this computer
+tools/desktop/package-portable.sh windows-x64      # a .zip with Nori.exe, nothing to install
+tools/desktop/package-portable.sh linux-x64        # a .tar.gz with bin/Nori
+```
+
+Both end up in `desktopApp/build/dist/`. Installers (.msi, .deb, .rpm) are covered in [docs/getting-started.md](docs/getting-started.md#windows-and-linux).
+
 ## Project layout
 
 ```
@@ -116,10 +128,14 @@ shared/       Kotlin Multiplatform module: data, domain and all Compose UI
   commonMain    ~everything: sources, repository, stores, reader, screens
   androidMain   platform bits (file roots, back handler, tile decoding, media saver)
   iosMain       platform bits (same, plus background-download and quick-action bridges)
+  desktopMain   platform bits (folders, file dialogs, PDF pages)
+  skikoMain     image decoding shared by iOS and desktop
   commonTest    unit tests (parsers, API client, aggregator, request saving, reader layout, fold geometry, import, backup)
 androidApp/   Android host: Activity, WorkManager workers, widget, manifest
+desktopApp/   Windows and Linux host: window, keys, installers
 iosApp/       iOS host: SwiftUI shell, Shortcuts, Info.plist, XcodeGen spec (project.yml)
 assets/       App icon sources
+tools/        Desktop packaging and the panel-detector scripts
 docs/         Documentation
 ```
 
@@ -143,6 +159,7 @@ Nori is at **0.1.0** and under active development.
 - iOS new-chapter checks cover MangaDex only. iOS home-screen widgets are not possible with a free Personal Team (no App Groups).
 - iOS volume-key page turning does not work yet.
 - PDF import and the tall-page band decoder have not been verified on every device.
+- The desktop app runs on Linux and macOS, but nobody has started the Windows build on Windows yet. It isn't signed, so Windows warns before the first start. Panels mode uses the simpler gutter-based finder there, and there are no background new-chapter alerts.
 - Tests do not yet cover `DownloadManager` or drag-select.
 
 See the [roadmap](docs/roadmap.md) for the full list.

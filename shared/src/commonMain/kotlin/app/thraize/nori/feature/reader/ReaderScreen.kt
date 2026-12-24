@@ -1,5 +1,10 @@
 package app.thraize.nori.feature.reader
 
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,7 +24,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,10 +32,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import app.thraize.nori.core.ui.components.Tooltip
+import app.thraize.nori.core.ui.LocalFullscreen
+import app.thraize.nori.core.ui.components.SheetLayer
+import app.thraize.nori.core.ui.components.HorizontalPager
 import app.thraize.nori.core.ui.KeepScreenOn
 import app.thraize.nori.core.ui.components.NoriSlider
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,7 +60,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +96,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.ui.horizontalSafeArea
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.LocalLandscape
 import app.thraize.nori.core.ui.rememberHaptics
 import app.thraize.nori.core.ui.components.EmptyState
@@ -96,6 +104,7 @@ import app.thraize.nori.core.ui.components.NoriSheet
 import app.thraize.nori.core.ui.components.PillButton
 import app.thraize.nori.core.ui.components.RoundIconButton
 import app.thraize.nori.core.ui.components.breathing
+import app.thraize.nori.core.ui.components.trackPress
 import app.thraize.nori.core.ui.icons.NoriIcons
 import app.thraize.nori.core.ui.theme.Nori
 import app.thraize.nori.core.ui.theme.NoriType
@@ -106,7 +115,11 @@ import app.thraize.nori.data.ReadingDirection
 import app.thraize.nori.data.SettingsData
 import app.thraize.nori.data.SpreadAxis
 import app.thraize.nori.data.SpreadMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -126,7 +139,6 @@ import app.thraize.nori.core.ui.components.ProgressRing
 import app.thraize.nori.data.downloads.DownloadState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.widthIn
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.compose.animation.core.LinearEasing
 import kotlinx.coroutines.delay
@@ -208,7 +220,8 @@ fun ReaderScreen(
         // judged on its long side, so a normal portrait page still fits and can be flipped.
         val screenAspect = maxHeight / maxWidth
         val pageRoom = max(screenAspect, 1f / screenAspect)
-        val flipAllowed = !ui.longStripTag && ui.maxAspect <= pageRoom * FLIP_FIT_TOLERANCE
+        val room = if (LocalDesktop.current) max(pageRoom, STRIP_ASPECT) else pageRoom // a computer always fits the whole page
+        val flipAllowed = !ui.longStripTag && ui.maxAspect <= room * FLIP_FIT_TOLERANCE
         // Webtoon reading is one continuous strip: no page turns, no pairing, whatever the saved mode.
         val webtoon = ui.settings.webtoonMode || ui.longStripTag
         val shown = when {
@@ -286,20 +299,7 @@ fun ReaderScreen(
         }
 
         // Quick reading options, sliding up over a dimmed page.
-        AnimatedVisibility(showOptions, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.18f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showOptions = false },
-            )
-        }
-        AnimatedVisibility(
-            showOptions,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
+        SheetLayer(showOptions, onDismiss = { showOptions = false }, besidePage = true) {
             ReaderOptionsSheet(
                 data = shown.settings,
                 onChange = viewModel::updateSettings,
@@ -373,6 +373,7 @@ private fun ReaderBody(
     val pullDistance = with(LocalDensity.current) { PULL_DISTANCE.toPx() }
     var pull by remember { mutableFloatStateOf(0f) }
     var pulling by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) } // a mouse wheel has nothing to let go of, so it never pulls
     val nextChapter by rememberUpdatedState(ui.next)
     val openChapter by rememberUpdatedState(onOpenChapter)
     fun setPull(value: Float) {
@@ -414,7 +415,7 @@ private fun ReaderBody(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || !pressed) return Offset.Zero
                 val f = forward(available)
                 if (f <= 0f) return Offset.Zero
                 setPull(pull + f / pullDistance)
@@ -454,10 +455,11 @@ private fun ReaderBody(
         // Get the next page's panels ready, so turning to it lands on its first panel at once.
         (ui.pages.getOrNull(page + 1) as? PageState.Ready)?.let { PanelCache.panels(it.path, panelsRtl) }
     }
+    val desktop = LocalDesktop.current
     val pageOnSurface = if (guided && pageAspect != null && zoom.size != IntSize.Zero) {
         // A strip much taller than the screen scrolls instead of being fitted: no guiding there.
         val slot = zoom.size.height.toFloat() / zoom.size.width
-        if (pageAspect > slot * 1.7f) null else pageRectOnSurface(zoom.size, pageAspect, trimScale)
+        if (scrollsInSlot(pageAspect, slot, desktop)) null else pageRectOnSurface(zoom.size, pageAspect, trimScale)
     } else null
     val framed = if (guided && pageOnSurface != null) guide.current else null
     LaunchedEffect(guided, framed, pageOnSurface) {
@@ -498,6 +500,37 @@ private fun ReaderBody(
     /** Previous / next: a panel when reading panel by panel, otherwise a page. */
     val turn by rememberUpdatedState<(Int) -> Unit>({ d -> if (guided) guidedStep(d) else pageCommands.steps.tryEmit(d) })
     LaunchedEffect(Unit) { ReaderKeys.steps.collect { turn(it) } }
+    // Keys have no pull at the end of a chapter: one more press on its last page opens the next one.
+    val keyTurn by rememberUpdatedState<(Int) -> Unit>({ d ->
+        val atEnd = !guided && layout.mode != ReaderMode.Scroll && spreadIndexOf(spreads, page) >= spreads.lastIndex
+        if (d > 0 && atEnd) pc.onNext() else turn(d)
+    })
+    LaunchedEffect(layout.rtl) { ReaderKeys.arrows.collect { keyTurn(if (layout.rtl) -it else it) } }
+    LaunchedEffect(layout.mode) {
+        ReaderKeys.scrolls.collect { if (layout.mode == ReaderMode.Scroll) pageCommands.scrolls.tryEmit(it) else keyTurn(if (it < 0f) -1 else 1) }
+    }
+    LaunchedEffect(Unit) {
+        ReaderKeys.ends.collect { end ->
+            // Pages are counted over everything that has flowed on; these stay in the chapter you are in.
+            val first = page - ui.localPage(page)
+            pageCommands.jumps.tryEmit(if (end < 0) first else first + ui.localTotal(page) - 1)
+        }
+    }
+    LaunchedEffect(zoom) {
+        ReaderKeys.zooms.collect { if (it > 0) zoom.zoomIn() else if (it < 0) zoom.zoomOut() else zoom.reset() }
+    }
+    // The wheel turns whole pages, one at a time however many clicks come in; a zoomed page moves under it instead.
+    val wheel = remember { WheelTurns() }
+    val onWheel by rememberUpdatedState<(Offset, Long) -> Boolean>({ delta, at ->
+        when {
+            layout.mode == ReaderMode.Scroll -> false
+            zoom.isZoomed && !guided -> { zoom.panBy(-delta * WHEEL_PAN_PX); true }
+            else -> { wheel.turn(delta.y, at)?.let { keyTurn(it) }; true }
+        }
+    })
+    val hudShown by rememberUpdatedState(hudVisible)
+    val showHud by rememberUpdatedState(onToggleHud)
+    val keepHud by rememberUpdatedState(onHudInteract)
     val guidedInput = if (!guided) null else GuidedInput(
         onSwipe = { towardsLeft -> onHudInteract(); turn(if (layout.rtl != towardsLeft) 1 else -1) },
         onTap = { at, size ->
@@ -552,11 +585,39 @@ private fun ReaderBody(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize().then(
+            if (!desktop) Modifier else Modifier.pointerInput(Unit) {
+                val edge = HUD_EDGE.toPx()
+                var last = Offset.Unspecified
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        when (event.type) {
+                            // Going to where the controls are brings them, and they stay while the mouse is there.
+                            PointerEventType.Move -> {
+                                val moved = last != Offset.Unspecified && last != change.position
+                                last = change.position
+                                val near = change.position.y < edge || change.position.y > size.height - edge || change.position.x > size.width - edge
+                                if (moved && near && !change.pressed) if (hudShown) keepHud() else showHud()
+                            }
+                            PointerEventType.Scroll -> if (event.keyboardModifiers.isCtrlPressed) {
+                                zoom.zoomAt(if (change.scrollDelta.y < 0f) WHEEL_ZOOM else 1f / WHEEL_ZOOM, change.position)
+                                change.consume()
+                            } else if (onWheel(change.scrollDelta, change.uptimeMillis)) {
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            },
+        ),
+    ) {
         CompositionLocalProvider(LocalPageColorFilter provides pageFilter) {
             ZoomSurface(zoom, layout.mode, guided = guidedInput) {
               Box(
-                  Modifier.fillMaxSize().graphicsLayer { scaleX = trimScale; scaleY = trimScale }.nestedScroll(pullConnection),
+                  Modifier.fillMaxSize().graphicsLayer { scaleX = trimScale; scaleY = trimScale }.trackPress { pressed = it }.nestedScroll(pullConnection),
               ) {
                 // Scrolling keeps its list when pages get re-paired (a wide scan was discovered), or the view would jump.
                 key(layout, if (layout.mode == ReaderMode.Scroll) null else spreads, reduceMotion) {
@@ -643,20 +704,7 @@ private fun ReaderBody(
         )
 
         // Page selector.
-        AnimatedVisibility(showPages, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showPages = false },
-            )
-        }
-        AnimatedVisibility(
-            showPages,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
+        SheetLayer(showPages, onDismiss = { showPages = false }) {
             NoriSheet(onDismiss = { showPages = false }) {
                 PagePicker(ui, current = page, onPick = { picked ->
                     showPages = false
@@ -666,20 +714,7 @@ private fun ReaderBody(
         }
 
         // Bookmarks panel: every page saved in this chapter, a tap away.
-        AnimatedVisibility(showBookmarks, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showBookmarks = false },
-            )
-        }
-        AnimatedVisibility(
-            showBookmarks,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
+        SheetLayer(showBookmarks, onDismiss = { showBookmarks = false }) {
             NoriSheet(onDismiss = { showBookmarks = false }) {
                 BookmarkPanel(ui, onPick = { picked ->
                     showBookmarks = false
@@ -820,7 +855,10 @@ private fun ScrollReader(
     val gapPx = with(density) { PageGap.roundToPx() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewportPx = constraints.maxHeight
-        val widthPx = constraints.maxWidth.toFloat()
+        val sideBySide = layout.double && layout.axis == SpreadAxis.SideBySide
+        val column = if (sideBySide) STRIP_COLUMN * 2 else STRIP_COLUMN
+        val sidePadding = if (LocalDesktop.current) ((maxWidth - column) / 2).coerceAtLeast(0.dp) else 0.dp
+        val widthPx = constraints.maxWidth - 2 * with(density) { sidePadding.toPx() }
         /** How tall a spread is, from its pages' proportions: exact once they've loaded, a typical page's until then. */
         fun heightOf(i: Int): Int {
             val sp = spreadsNow.getOrNull(i) ?: return 0
@@ -854,14 +892,21 @@ private fun ScrollReader(
             settled = true
         }
         LaunchedEffect(listState) {
-            pageCommands.steps.collect { d ->
+            pageCommands.steps.collectMoves { d ->
                 if (seamless) {
                     val target = (listState.firstVisibleItemIndex + d).coerceIn(0, spreadsNow.lastIndex)
                     if (reduceMotion) listState.scrollToItem(target) else listState.animateScrollToItem(target)
                 } else {
-                    val here = listState.focusItem()?.index ?: return@collect
+                    val here = listState.focusItem()?.index ?: return@collectMoves
                     listState.settleOn((here + d).coerceIn(0, spreadsNow.lastIndex), animated = !reduceMotion, heightOf = ::heightOf)
                 }
+            }
+        }
+        LaunchedEffect(listState, viewportPx) {
+            // The newest press wins, so holding the key down keeps the strip moving instead of queueing up.
+            pageCommands.scrolls.collectLatest { share ->
+                if (share > 0f && !listState.canScrollForward) return@collectLatest pc.onNext()
+                if (reduceMotion) listState.scrollBy(share * viewportPx) else listState.animateScrollBy(share * viewportPx)
             }
         }
         // Continue reading: once you've reached the very end, the pull ring fills by itself and the next
@@ -901,7 +946,7 @@ private fun ScrollReader(
             }
         }
         LaunchedEffect(listState) {
-            pageCommands.jumps.collect { page ->
+            pageCommands.jumps.collectMoves { page ->
                 val target = spreadIndexOf(spreadsNow, page)
                 if (seamless) listState.scrollToItem(target) else listState.settleOn(target, animated = false, heightOf = ::heightOf)
             }
@@ -924,7 +969,7 @@ private fun ScrollReader(
                 })
             },
             state = listState,
-            contentPadding = with(density) { PaddingValues(top = padTop.toDp(), bottom = padBottom.toDp()) },
+            contentPadding = with(density) { PaddingValues(sidePadding, padTop.toDp(), sidePadding, padBottom.toDp()) },
             verticalArrangement = if (seamless) Arrangement.Top else Arrangement.spacedBy(PageGap),
             flingBehavior = if (seamless) ScrollableDefaults.flingBehavior() else rememberPageSnapFling(listState),
         ) {
@@ -969,13 +1014,13 @@ private fun SwipeReader(
 ) {
     val pager = rememberPagerState(initialPage = startSpread, pageCount = { spreads.size })
     LaunchedEffect(pager) {
-        pageCommands.steps.collect { d ->
+        pageCommands.steps.collectMoves { d ->
             val target = (pager.currentPage + d).coerceIn(0, spreads.lastIndex)
             if (reduceMotion) pager.scrollToPage(target) else pager.animateScrollToPage(target)
         }
     }
     LaunchedEffect(pager) {
-        pageCommands.jumps.collect { page -> pager.scrollToPage(spreadIndexOf(spreads, page)) }
+        pageCommands.jumps.collectMoves { page -> pager.scrollToPage(spreadIndexOf(spreads, page)) }
     }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { onSpread(it) } }
     HorizontalPager(
@@ -1307,15 +1352,56 @@ private fun limitTo(p: Offset, center: Offset, radius: Float): Offset {
 
 /** The top and bottom 30% of the page grab a corner; the middle grabs the whole edge. */
 private const val CORNER_ZONE = 0.3f
+/**
+ * Carries out each command in turn. Grabbing the page while it is still moving cancels that move, and the cancellation surfaces here:
+ * it must end that one move only. In a plain `collect` it ended the listening too, and keys and arrows did nothing from then on.
+ */
+internal suspend fun <T> Flow<T>.collectMoves(move: suspend (T) -> Unit) = collect { command ->
+    try {
+        move(command)
+    } catch (_: CancellationException) {
+        currentCoroutineContext().ensureActive() // it was the reader itself that closed
+    }
+}
+
 /** Page navigation commands from the controls to whichever reading mode is active. */
 private class PageNav {
     /** +1 / -1: the next / previous page. */
     val steps = MutableSharedFlow<Int>(extraBufferCapacity = 8)
     /** Hands-free page turns: only Flip listens, and turns the paper page slowly. */
     val autoSteps = MutableSharedFlow<Int>(extraBufferCapacity = 2)
+    /** Move the strip by this share of the screen: only Scroll listens. */
+    val scrolls = MutableSharedFlow<Float>(extraBufferCapacity = 4)
     /** Jump straight to this page index. */
     val jumps = MutableSharedFlow<Int>(extraBufferCapacity = 8)
 }
+
+/** Turns wheel movement into single page turns: a touchpad sends a stream of small steps, a wheel a few big ones. */
+internal class WheelTurns {
+    private var gathered = 0f
+    private var lastEvent = 0L
+    private var lastTurn = 0L
+
+    /** +1 or -1 when this movement turns the page. [at] is the event's time in milliseconds. */
+    fun turn(delta: Float, at: Long): Int? {
+        // A pause, or going back the other way, starts over.
+        if (at - lastEvent > 250 || gathered * delta < 0f) gathered = 0f
+        lastEvent = at
+        if (at - lastTurn < 280) return null
+        gathered += delta
+        if (abs(gathered) < 0.9f) return null
+        val direction = if (gathered > 0f) 1 else -1
+        gathered = 0f
+        lastTurn = at
+        return direction
+    }
+}
+
+private const val WHEEL_ZOOM = 1.15f
+private const val WHEEL_PAN_PX = 60f
+
+/** How near an edge the mouse has to come for the controls to show. */
+private val HUD_EDGE = 72.dp
 
 private const val FLICK = 1100f
 
@@ -1356,6 +1442,9 @@ private fun TopHud(
         contentAlignment = Alignment.Center,
     ) {
         RoundIconButton(NoriIcons.ChevronLeft, "Back", onBack, modifier = Modifier.align(Alignment.CenterStart))
+        LocalFullscreen.current?.let { toggle ->
+            RoundIconButton(NoriIcons.Expand, "Full screen", toggle, modifier = Modifier.align(Alignment.CenterEnd))
+        }
         // Chapter switcher sits in the middle of the screen, flanked by previous / next.
         HudPill {
             HudButton(NoriIcons.ChevronsLeft, "Previous chapter", enabled = ui.previous != null) {
@@ -1529,7 +1618,7 @@ private fun ToolRail(
             tint = if (marked) c.accent else null,
             onClick = onBookmark,
         )
-        HudButton(NoriIcons.SaveImage, "Save this page to photos", enabled = true, onClick = onSavePage)
+        HudButton(NoriIcons.SaveImage, if (LocalDesktop.current) "Save this page" else "Save this page to photos", enabled = true, onClick = onSavePage)
         when (ui.chapterDownload) {
             DownloadState.Done -> HudButton(NoriIcons.DownloadDone, "Chapter saved", enabled = true, tint = c.statusOngoing) {}
             DownloadState.Downloading, DownloadState.Queued -> ProgressRing(
@@ -1658,14 +1747,17 @@ private fun HudButton(
     onClick: () -> Unit,
 ) {
     val c = Nori.colors
+    val source = remember { MutableInteractionSource() }
+    Tooltip(description, source) {
     Box(
         Modifier
             .size(44.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick),
+            .clickable(source, LocalIndication.current, enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, tint = if (!enabled) c.inkSoft.copy(alpha = 0.3f) else tint ?: c.ink, modifier = Modifier.size(22.dp))
+    }
     }
 }
 

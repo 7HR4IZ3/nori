@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.thraize.nori.core.nav.SettingsPage
+import app.thraize.nori.core.ui.Biometrics
+import app.thraize.nori.core.ui.PrivacyScreen
 import app.thraize.nori.core.ui.components.ActionRow
 import app.thraize.nori.core.ui.components.ChoiceRow
 import app.thraize.nori.core.ui.components.Hairline
@@ -61,7 +63,7 @@ import app.thraize.nori.feature.reader.LookOptions
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
-private val SettingsPage.title: String
+internal val SettingsPage.title: String
     get() = when (this) {
         SettingsPage.Reading -> "Reading"
         SettingsPage.Downloads -> "Downloads"
@@ -84,16 +86,19 @@ fun SettingsScreen(page: SettingsPage, onBack: () -> Unit, modifier: Modifier = 
             Text(page.title, style = NoriType.screenTitle, color = c.ink, maxLines = 1)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
-            when (page) {
-                SettingsPage.Reading -> ReadingPage()
-                SettingsPage.Downloads -> DownloadsPage()
-                SettingsPage.Sources -> SourcesPage()
-                SettingsPage.Files -> FilesPage()
-                SettingsPage.Noir -> NoirPage()
-            }
+            SettingsPageContent(page)
             Spacer(Modifier.navigationBarsPadding().height(40.dp))
         }
     }
+}
+
+@Composable
+internal fun SettingsPageContent(page: SettingsPage) = when (page) {
+    SettingsPage.Reading -> ReadingPage()
+    SettingsPage.Downloads -> DownloadsPage()
+    SettingsPage.Sources -> SourcesPage()
+    SettingsPage.Files -> FilesPage()
+    SettingsPage.Noir -> NoirPage()
 }
 
 @Composable
@@ -247,13 +252,22 @@ private fun FilesPage(backup: BackupManager = koinInject()) {
 }
 
 @Composable
-private fun NoirPage(settings: Settings = koinInject(), noir: NoirMode = koinInject()) {
+private fun NoirPage(
+    settings: Settings = koinInject(),
+    noir: NoirMode = koinInject(),
+    privacy: PrivacyScreen = koinInject(),
+    biometrics: Biometrics = koinInject(),
+) {
     val data by settings.data.collectAsState()
     SettingsCard {
-        ToggleRow("Hide in app switcher", data.noirCover) { on -> settings.update { it.copy(noirCover = on) }; noir.applyCover() }
-        Hairline()
-        ToggleRow("Lock", data.noirLock) { on -> settings.update { it.copy(noirLock = on) } }
-        Hairline()
+        if (privacy.supported) {
+            ToggleRow("Hide in app switcher", data.noirCover) { on -> settings.update { it.copy(noirCover = on) }; noir.applyCover() }
+            Hairline()
+        }
+        if (biometrics.supported) {
+            ToggleRow("Lock", data.noirLock) { on -> settings.update { it.copy(noirLock = on) } }
+            Hairline()
+        }
         ToggleRow("Incognito reading", data.noirIncognito) { on -> settings.update { it.copy(noirIncognito = on) } }
     }
 }

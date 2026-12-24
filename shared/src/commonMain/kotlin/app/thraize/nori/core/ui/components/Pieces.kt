@@ -1,5 +1,9 @@
 package app.thraize.nori.core.ui.components
 
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.thraize.nori.core.ui.onRightClick
+import app.thraize.nori.core.ui.Desk
+import app.thraize.nori.core.ui.LocalDesktop
 import app.thraize.nori.core.ui.LocalTitleMenu
 import app.thraize.nori.core.ui.rememberHaptics
 import app.thraize.nori.core.ui.icons.NoriIcons
@@ -140,9 +147,15 @@ fun MangaCard(
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.7f, stiffness = 500f))
+    // A mouse over it lifts the cover: the picture grows inside its frame, and the edge takes the accent.
+    val desktop = LocalDesktop.current
+    val hovered by press.collectIsHoveredAsState()
+    val lift by animateFloatAsState(if (hovered && desktop) 1f else 0f, tween(160))
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onRightClick(desktop && onHold != null) { onHold?.invoke() }
+            .then(if (desktop) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .combinedClickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick, onLongClick = onHold),
     ) {
         Box(
@@ -151,14 +164,16 @@ fun MangaCard(
                 .aspectRatio(2f / 3f)
                 .shadow(8.dp, shape, ambientColor = Color.Transparent, spotColor = c.ink.copy(alpha = 0.16f))
                 .clip(shape)
-                .border(1.dp, c.hairline, shape),
+                .border(if (hovered && desktop) 1.5.dp else 1.dp, if (hovered && desktop) c.accent else c.hairline, shape),
         ) {
             CoverImage(
                 url = manga.coverUrl(CoverSize.Medium512),
                 seed = manga.id,
                 contentDescription = manga.title,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + 0.05f * lift; scaleY = 1f + 0.05f * lift },
             )
+            // The frame again, over the picture that grew past it.
+            if (desktop && hovered) Box(Modifier.fillMaxSize().border(1.5.dp, c.accent, shape))
             SourceStack(manga.source, manga.alsoOn, Modifier.align(Alignment.BottomStart).padding(7.dp))
             if (unread > 0) {
                 Text(
@@ -172,6 +187,14 @@ fun MangaCard(
                         .background(c.accent)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 )
+            }
+            // What a right click opens, for whoever doesn't think to try one.
+            if (desktop && hovered && onHold != null) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(7.dp).size(30.dp).clip(CircleShape).background(c.surface.copy(alpha = 0.94f))
+                        .clickable(role = Role.Button, onClickLabel = "More", onClick = onHold),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(NoriIcons.More, "More", tint = c.ink, modifier = Modifier.size(18.dp)) }
             }
             stats?.rating?.let { rating ->
                 Row(
@@ -191,7 +214,7 @@ fun MangaCard(
         }
         Text(
             manga.title,
-            style = NoriType.cardTitle,
+            style = if (Desk.roomy) NoriType.cardTitle.copy(fontSize = 13.5.sp, lineHeight = 18.sp) else NoriType.cardTitle,
             color = c.ink,
             // Always two lines tall: a long title scrolling into view in a row must not change the row's height.
             minLines = 2,

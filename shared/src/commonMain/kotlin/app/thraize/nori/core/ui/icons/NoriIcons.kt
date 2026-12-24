@@ -144,6 +144,9 @@ object NoriIcons {
         )
     }
     val Close by lazy { icon("Close", "M6 6 L18 18", "M18 6 L6 18") }
+    val Expand by lazy { icon("Expand", "M4 9 V4 H9", "M15 4 H20 V9", "M20 15 V20 H15", "M9 20 H4 V15") }
+    val Keyboard by lazy { icon("Keyboard", "M4 6 H20 V18 H4 Z", "M7.5 10 H7.51", "M11 10 H11.01", "M14.5 10 H14.51", "M8 14.5 H16") }
+    val More by lazy { icon("More", "M5 12 H5.01", "M12 12 H12.01", "M19 12 H19.01") }
     val ChevronRight by lazy { icon("ChevronRight", "M9 5 L16 12 L9 19") }
     val Sort by lazy {
         icon(

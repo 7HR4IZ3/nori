@@ -18,6 +18,34 @@
 - Tap-to-turn zones: **Thirds**, **Edges** or **Off**. On Android, volume keys turn pages.
 - Auto-hiding controls.
 
+### Keyboard and mouse
+
+On Windows and Linux:
+
+| Key | What it does |
+|---|---|
+| Left / Right | Turn the page (or step a panel) in the direction the arrow points, whichever way the title reads |
+| Page Down, Space / Page Up, Shift+Space | A screen down or up in Scroll; next or previous in the other modes |
+| Down / Up | Scroll a little; next or previous in the other modes |
+| Esc, Alt+Left, the mouse's Back button | Back |
+| Home / End | First or last page of the chapter |
+| +, −, 0 (with or without Ctrl) | Zoom in, zoom out, back to normal |
+| Mouse wheel | Scroll; turns the page in the other modes |
+| Ctrl+wheel | Zoom at the mouse |
+| F, F11 | Full screen; Esc leaves it |
+| Ctrl+K, Ctrl+F, / | Search |
+| Ctrl+1 to Ctrl+6 | The pages in the sidebar, top to bottom |
+| Ctrl+, | You (settings) |
+| Ctrl+O | Import a CBZ, ZIP or PDF. Dropping files on the window does the same |
+| Right click | The menu of a title or a chapter |
+| F5, Ctrl+R | Reload the screen (Home, Explore, Updates, a title or a browse page) |
+
+The same list is in the app under **You → Keyboard & mouse**. In the reader the controls appear when the mouse nears the top or bottom edge of the window.
+
+There is no pull to the next chapter with a keyboard: one more press at the end of a chapter opens the next one (Space, Page Down or Down in Scroll).
+
+A computer window is as wide as a phone on its side, but pages are shown whole there instead of filling the width (`LocalDesktop`). Scroll keeps its strip to a readable column in the middle. Only a real webtoon strip, more than about 2.4 times as tall as wide, scrolls inside Swipe and Panels.
+
 ### Options: defaults and per-title
 
 The reader's options popup is capped at about half the screen and has three tabs: **Layout** (mode: Scroll, Swipe, Flip or Panels; direction; seamless (Scroll only); pages per view (not in Panels), arrangement, first page, tap zones, wide pages, webtoon mode), **Look** (theme, brightness, trim) and **Behavior** (auto-read speed, continuous, auto-next, reduce motion, volume keys). **Wide pages alone** is only offered with two pages per view, where it gives a two-page scan a view of its own instead of pairing it with a neighbour.
@@ -82,6 +110,8 @@ The model's side and score threshold are per platform (`MODEL_SIZE`, `MODEL_MIN_
 
 - **Spreads.** A page much wider than tall is two pages: it is also run through the model one half at a time (its panels are bigger to the model that way), the proposals are merged, and each page's panels are read in turn (the right page first for manga).
 - **Slanted panels.** The model's boxes are upright rectangles, so panels divided by a slanted gutter come out as boxes that take slices of each other. `PanelShapes` looks for the gutter around the shared edge of each pair of neighbouring boxes: a straight line (up to a steep slant) that is uniformly paper or uniformly black, stays near that edge, and has panel content right at both sides (so a blank stretch inside a panel never counts). Both boxes are cut along it, and the camera and veil follow the real, slanted shape. Boxes that already meet at a level gutter are left alone.
+
+- **Windows and Linux** have no model yet and always use the fallback below.
 
 If the model can't run, the older gutter-based `PanelFinder` (recursive cuts along the page's gutters) is used instead; it handles bordered pages but not borderless art.
 
