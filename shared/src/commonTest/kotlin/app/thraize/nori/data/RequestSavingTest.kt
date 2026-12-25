@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -94,7 +95,12 @@ class SingleFlightTest {
             leader.cancel()
             waiter.await()
         }
-        assertEquals("waiter", withContext(Dispatchers.Default) { withTimeoutOrNull(5.seconds) { answer.await() } })
+        try {
+            assertEquals("waiter", withContext(Dispatchers.Default) { withTimeoutOrNull(5.seconds) { answer.await() } })
+        } finally {
+            // A spinning waiter would otherwise keep its thread busy for the rest of the test run.
+            apart.cancel()
+        }
     }
 
     @Test
