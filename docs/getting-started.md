@@ -74,6 +74,8 @@ The first run of each downloads that system's JDK (about 200 MB, checked against
 ./gradlew :desktopApp:packageDistributionForCurrentOS    # .msi on Windows, .deb and .rpm on Linux
 ```
 
+To try a change you do not need a package: `./gradlew :desktopApp:createDistributable` makes the same program unpacked. For a local `.rpm`, put `XDG_CONFIG_HOME="$PWD/tools/desktop"` before the command to use much faster compression (rpm 6 and later; leave it out for packages you give to others).
+
 They are written to `desktopApp/build/compose/binaries/main/`. Linux needs `fakeroot` and `rpm`. Point `JAVA_HOME` at a [Temurin](https://adoptium.net) JDK 21 there: the installer carries parts of the JDK it is built with, and one from a rolling distribution (Arch, CachyOS) makes an installer that won't start on older systems. Gradle doesn't notice when you switch JDK, so delete `desktopApp/build/compose` first. Without those machines, run the **Desktop installers** workflow on GitHub (`.github/workflows/desktop.yml`, started by hand); the files are attached to the run.
 
 The version is set in `desktopApp/build.gradle.kts`. Raise it for every release, or Windows won't replace the installed one.
