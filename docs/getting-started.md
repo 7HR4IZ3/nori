@@ -63,7 +63,7 @@ tools/desktop/package-portable.sh windows-x64    # desktopApp/build/dist/Nori-<v
 tools/desktop/package-portable.sh linux-x64      # desktopApp/build/dist/Nori-<version>-linux-x64.tar.gz
 ```
 
-The first run of each downloads that system's JDK (about 200 MB, checked against a pinned hash) to take the runtime and launcher from. With Node.js installed, `Nori.exe` also gets its icon.
+The first run of each downloads that system's JDK (about 200 MB, checked against a pinned hash, and kept in `~/.cache/nori-build/`) to take the runtime and launcher from. With Node.js installed, `Nori.exe` also gets its icon.
 
 - **Windows:** unpack the zip and start `Nori.exe`. It isn't signed, so SmartScreen warns the first time: **More info → Run anyway**.
 - **Linux:** unpack and start `bin/Nori`. `./add-to-menu.sh` adds it to the applications menu. A build made on Linux opens in about half the time from the second start on: it keeps the classes it loaded in `lib/app/nori.jsa`. Without write access to that folder it just starts at the normal speed.
