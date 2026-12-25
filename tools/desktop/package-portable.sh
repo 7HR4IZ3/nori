@@ -41,24 +41,25 @@ work="$root/desktopApp/build/portable/$target"
 setting() { sed -n "s/^$1=//p" "$work/app.properties"; }
 version="$(setting version)"
 
-# Only the JDK's jmods folder is kept.
-jmods="$work/jdk/jmods"
-if [ ! -f "$work/jdk/$jdk_sha" ]; then
-  mkdir -p "$work/jdk"
+# Only the JDK's jmods folder is kept, outside build/ so that a clean build or a second checkout doesn't download it again.
+jdk="${XDG_CACHE_HOME:-$HOME/.cache}/nori-build/$jdk_sha"
+jmods="$jdk/jmods"
+if [ ! -f "$jdk/ready" ]; then
+  mkdir -p "$jdk"
   # Linux has sha256sum; macOS has shasum.
   if command -v sha256sum >/dev/null; then sha=(sha256sum); else sha=(shasum -a 256); fi
-  intact() { [ -f "$work/jdk/archive" ] && echo "$jdk_sha  $work/jdk/archive" | "${sha[@]}" -c - >/dev/null 2>&1; }
+  intact() { [ -f "$jdk/archive" ] && echo "$jdk_sha  $jdk/archive" | "${sha[@]}" -c - >/dev/null 2>&1; }
   if ! intact; then
     echo "Downloading the $target JDK (about 200 MB)..."
-    curl -fL --retry 3 --progress-bar -o "$work/jdk/archive" "$jdk_base/$jdk_file"
+    curl -fL --retry 3 --progress-bar -o "$jdk/archive" "$jdk_base/$jdk_file"
     intact || { echo "The JDK download is damaged." >&2; exit 1; }
   fi
-  rm -rf "$jmods" "$work/jdk/unpacked"; mkdir -p "$work/jdk/unpacked"
-  if [ $os = windows ]; then unzip -q "$work/jdk/archive" '*/jmods/*' -d "$work/jdk/unpacked"
-  else tar -xzf "$work/jdk/archive" -C "$work/jdk/unpacked" --strip-components=0; fi
-  mv "$work/jdk/unpacked"/*/jmods "$jmods"
-  rm -rf "$work/jdk/archive" "$work/jdk/unpacked"
-  touch "$work/jdk/$jdk_sha"
+  rm -rf "$jmods" "$jdk/unpacked"; mkdir -p "$jdk/unpacked"
+  if [ $os = windows ]; then unzip -q "$jdk/archive" '*/jmods/*' -d "$jdk/unpacked"
+  else tar -xzf "$jdk/archive" -C "$jdk/unpacked" --strip-components=0; fi
+  mv "$jdk/unpacked"/*/jmods "$jmods"
+  rm -rf "$jdk/archive" "$jdk/unpacked"
+  touch "$jdk/ready"
 fi
 
 rm -rf "$work/image" "$work/launcher"
