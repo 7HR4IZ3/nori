@@ -10,12 +10,18 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 import kotlin.test.Test
@@ -23,6 +29,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class SingleFlightTest {
     @Test
@@ -73,6 +80,27 @@ class SingleFlightTest {
 
         assertEquals("waiter", waiter.await())
         assertEquals(2, runs)
+    }
+
+    /** On the main thread a waiter carries on the moment the work ends, inside the call that ended it. It used to find the dead work there for ever. */
+    @Test
+    fun aWaiterResumedOnTheSpotTakesOverInsteadOfSpinning() = runTest {
+        val flight = SingleFlight<String, String>()
+        // Outside the test's own scope and on a real thread, so that a spinning waiter fails this test instead of hanging it.
+        val apart = CoroutineScope(Dispatchers.Default)
+        val answer = apart.async {
+            val gate = CompletableDeferred<Unit>()
+            val leader = launch(start = CoroutineStart.UNDISPATCHED) { flight.run("k") { gate.await(); "leader" } }
+            val waiter = async(Dispatchers.Unconfined) { flight.run("k") { "waiter" } }
+            leader.cancel()
+            waiter.await()
+        }
+        try {
+            assertEquals("waiter", withContext(Dispatchers.Default) { withTimeoutOrNull(5.seconds) { answer.await() } })
+        } finally {
+            // A spinning waiter would otherwise keep its thread busy for the rest of the test run.
+            apart.cancel()
+        }
     }
 
     @Test
