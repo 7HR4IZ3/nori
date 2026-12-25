@@ -33,7 +33,6 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -81,6 +80,7 @@ fun main() {
     val icon = DesktopAppIconSwitcher()
     initNoriKoin(desktopModule(dirs, icon))
 
+    fixSidewaysScroll()
     val memory = WindowMemory(dirs.data.toNioPath().resolve("window.properties"))
     application(exitProcessOnExit = false) { NoriWindow(icon, memory, onClose = ::exitApplication) }
 
@@ -125,7 +125,7 @@ private fun NoriWindow(icon: DesktopAppIconSwitcher, memory: WindowMemory, onClo
         LaunchedEffect(Unit) { window.minimumSize = Dimension(420, 600) }
         Box(
             Modifier.fillMaxSize().onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
-                if (event.button == PointerButton.Back) DesktopBack.goBack()
+                if (event.button == BackButton) DesktopBack.goBack()
             },
         ) {
             CompositionLocalProvider(

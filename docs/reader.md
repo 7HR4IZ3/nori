@@ -31,6 +31,7 @@ On Windows and Linux:
 | Home / End | First or last page of the chapter |
 | +, −, 0 (with or without Ctrl) | Zoom in, zoom out, back to normal |
 | Mouse wheel | Scroll; turns the page in the other modes |
+| Two fingers sideways on a touchpad | Moves a zoomed page; never goes back |
 | Ctrl+wheel | Zoom at the mouse |
 | F, F11 | Full screen; Esc leaves it |
 | Ctrl+K, Ctrl+F, / | Search |
