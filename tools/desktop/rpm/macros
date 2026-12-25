@@ -1,0 +1,3 @@
+# For packages made to try on your own machine. rpm 6 compresses with zstd level 19 on one core, which takes about 95 s;
+# level 6 takes about 5 s and makes the package about 9% bigger. Used only when XDG_CONFIG_HOME points at tools/desktop/.
+%_binary_payload w6.zstdio
