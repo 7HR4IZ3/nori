@@ -9,6 +9,7 @@ import app.thraize.nori.core.image.decodeGray
 import app.thraize.nori.core.image.loadModelInput
 import app.thraize.nori.core.image.runPanelModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,19 +21,29 @@ private const val ANALYSIS_SIDE = 1200
 object PanelCache {
     private val mutex = Mutex()
     private val found = LinkedHashMap<String, List<Panel>>()
+    private val looking = Mutex()
 
-    suspend fun panels(path: String, rightToLeft: Boolean): List<Panel> {
+    /**
+     * Turning the page cancels whoever asked, but the model cannot be stopped half way. So a look that has started is finished
+     * and kept, and one page is looked at at a time: asking again meanwhile waits for that answer instead of running it twice.
+     */
+    suspend fun panels(path: String, rightToLeft: Boolean, look: (String, Boolean) -> List<Panel> = ::analyse): List<Panel> {
         val key = "$rightToLeft:$path"
         mutex.withLock { found[key] }?.let { return it }
-        val panels = withContext(Dispatchers.Default) {
-            detect(path, rightToLeft) ?: decodeGray(path, ANALYSIS_SIDE)?.let { PanelFinder.find(it, rightToLeft) }.orEmpty()
+        return looking.withLock {
+            mutex.withLock { found[key] } ?: withContext(NonCancellable + Dispatchers.Default) {
+                look(path, rightToLeft).also { panels ->
+                    mutex.withLock {
+                        found[key] = panels
+                        if (found.size > 400) found.remove(found.keys.first())
+                    }
+                }
+            }
         }
-        mutex.withLock {
-            found[key] = panels
-            if (found.size > 400) found.remove(found.keys.first())
-        }
-        return panels
     }
+
+    private fun analyse(path: String, rightToLeft: Boolean): List<Panel> =
+        detect(path, rightToLeft) ?: decodeGray(path, ANALYSIS_SIDE)?.let { PanelFinder.find(it, rightToLeft) }.orEmpty()
 
     /**
      * The trained detector's panels, or null when it can't run on this device (the gutter finder stands in then).
